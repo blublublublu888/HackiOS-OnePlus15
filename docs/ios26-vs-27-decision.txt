@@ -1,0 +1,73 @@
+# iOS 26 vs 27 决策分析 — 哪个更好修 — 2026-12-30 13:45
+
+## 两个版本各自的真实成熟度（针对一加15 / SM8850）
+
+### iOS 26.6.2 (23G90) — "外设版"
+| 证据 | 内容 |
+|---|---|
+| byron（同 SoC） | **全外设真机通**：WiFi7 连网/DHCP/Safari、蓝牙 A2DP、5G 数据+双卡、4 摄拍照、扬声器 48kHz 出声、麦克风采集、9 传感器、120Hz、GPU Metal、三方 App（Minecraft）|
+| byron 工具链 | 19 个 patch（0001-0019）全部针对 23G90 写的，含 mkimage26/inj26 的 23G90 hooks |
+| NX789J | 同用户态版本（26.6.2）验证过 Apple ID/App Store/微信 |
+| 用户态坑 | 已踩平：23G90 的 YCbCr 500、inj26 hooks 地址、pacstrip、MobileAsset ramfs ENOSPC 修复都有现成 patch |
+
+### iOS 27.2 (24B119) — "桌面版"
+| 证据 | 内容 |
+|---|---|
+| infiniti-darwin（本机） | v160 桌面真机证：Home/触摸/Settings/Spotlight Metal/控制中心/电池百分比 |
+| kieled | QEMU 里跑过 27.2 用户态（CPU 渲染）；真机状态表存疑 |
+| 用户态坑 | 27.2 的 libhakios 门要重写（libhakios-ids/sb——kieled 有但没开源全）；IOMobileFramebuffer 通知类型变了（v55-v59 的教训）；RelbufInfo ABI 检查；没有现成 27.2 的 Apple ID/App Store 配方 |
+| 缺口 | **WiFi/蓝牙/声音/摄像头/基带在 27.2 下全部没通**（infiniti-darwin 自述）——而且这些驱动的用户态对接点（Apple80211/CommCenter/mediaserverd 的接口）在 27 可能和 26 不同 |
+
+## 关键判断：驱动的内核侧与 iOS 版本无关，用户态对接才分版本
+
+内核驱动（WiFi/BT/ADSP/基带/GPU 的内核部分）跟 iOS 26 还是 27 无关——都是同一棵 XNU 12377 树。
+**分版本的是用户态对接层**：
+- Apple80211.framework 的 IO80211 请求表（byron 已逆出 23G90 的 587 项）
+- CommCenter/基带激活
+- mediaserverd/AudioServerPlugIn 对接
+- SpringBoard 的 Metal 门控
+- App Store/FairPlay
+
+→ byron 在 26.6.2 上把这一整层全修通了。27.2 这一层的配方只有 infiniti-darwin 的部分门控（而且他们自己卡在"full GPU 未证"）。
+
+## 决策：**26.6.2 主线，27.2 观望**
+
+理由：
+1. **外设全通的证据在 26.6.2**：byron 的 19 patch + Apple ID/NX789J 经验都在 23G90。
+   用 26.6.2 = 每个外设都有现成配方；用 27.2 = 驱动要自己重新对用户态接口。
+2. **26.6.2 有 NX789J 的完整日用先例**：Apple ID 登录、App Store 装微信、TrollStore——
+   你要的"下载应用/微信"直接复用。
+3. **27.2 的额外收益小**：27.2 桌面 ≈ 26.6.2 桌面（UI 差异不大），但外设对接全要重做。
+   等我们 26.6.2 全通后，把 kieled 的 27.2 门控经验拿来升级是水到渠成的事。
+4. **infiniti-darwin 的 27.2 桌面配方不浪费**：他们的显示管线（VIG0/VIG1 双管道、
+   RelbufInfo、通知类型修正）是内核侧的，跟用户态版本无关，直接用。
+
+## 风险对冲
+- 如果 26.6.2 的 IPSW 你拿不到（下载渠道问题），27.2 也能走：桌面配方现成（v160），
+  外设的用户态对接点用 kieled 的门控起步，慢一点而已。
+- 双版本不互斥：内核同棵树，用户态两个镜像可以并存（ramfs 换一下）。
+
+## 确认好的清单（今天为止）
+**内核侧（与 iOS 版本无关，全部就绪）**:
+- SCMI 域映射+拓扑（byron 0001）、CPU DVFS、温控阈值
+- GPU A840v2 全套（寄存器/档位/固件名/探针）
+- ADSP 双镜像 PAS（0xa1400000 定案）+ DTB PAS 0x24
+- 基带协议栈（QMI/NAS/WDS/mpss）
+- WiFi 底层栈（kieled pcie.c + peach_* 644KB）
+- 触摸 S3910 驱动（真机证）
+- 显示管线（v160/v47 配方）
+- 板级包（kieled 真机值已合入）
+- 构建链（内核/UEFI/loader 三件套全通）
+
+**用户态 26.6.2（byron 全给）**:
+- inj26.sh 19 个 hooks、mkimage26.py 修复、MobileAsset 门、AMFI DER、coreauthd
+- WiFi→Apple80211 对接表、CommCenter 基带激活、TFA98xx 出声、WCD9395 麦克风
+
+**用户态 27.2（部分）**:
+- infini-darwin 的门控 dylib（部分公开）、v160 boot-args、显示用户态对接
+- ❌ 无 Apple ID/App Store 配方、无基带/音频/相机用户态对接
+
+## 给你的行动
+1. **优先搞 iOS 26.6.2 (23G90) iPhone12,1 的 IPSW**（Apple 官方渠道或你已有备份）
+2. 解 BL 后先跑 26.6.2 进桌面 → 逐级开外设（每个都有配方）
+3. 27.2 等外设全通后作为升级目标（到时候 kieled/infiniti-darwin 的经验更全）
