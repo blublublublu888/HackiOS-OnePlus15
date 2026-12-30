@@ -1,0 +1,37 @@
+# 一加15 iOS 版本真相 — 各仓库到底跑到哪了 — 2026-12-30 13:40
+
+## 先回答你的问题：不是 iOS 17，是 iOS 27
+
+| 版本号 | 是什么 | 现状 |
+|---|---|---|
+| iOS 17 | 老系统（2023 年）| **没人跑这个**，也没必要跑 |
+| **iOS 26.6.2** (23G90) | 2025 年秋的版本 | **byron（小米17 Max，同 SoC）真机跑通全外设**；infiniti-darwin 早期也用它 |
+| **iOS 27.2** (24B119) | 最新版（Darwin 27.2 内核）| **infiniti-darwin（一加15 本仓库）真机进桌面**：锁屏/主屏/设置/Spotlight Metal，FPS ~61（12/26 v160）|
+
+## 一加15 上 iOS 的真实时间线（全部真机证据）
+
+| 日期 | 仓库 | 里程碑 |
+|---|---|---|
+| 12/17 | infiniti-darwin | 首次 UEFI+内核启动 |
+| 12/21 | kieled | 首次多核启动（他们分支）|
+| 12/22 | infiniti-darwin | 触摸解锁成功 |
+| **12/24** | kieled | README 声称的"最后验证日"（120Hz SpringBoard + 小组件 + 蓝牙 BLE + 扬声器出声 + 麦克风采集 + 7 传感器）⚠️ 但文档里自述"24B119 用户态此后未在手机上加载过"——表述矛盾，需打折扣 |
+| **12/26** | infiniti-darwin | **v160：Home 稳定、图标有色、FPS 61、Spotlight Metal**（有视频+完整日志 20/20）|
+| 12/28 | kieled | 继续提交（PCIe ASPM/LTPO VRR 等）|
+
+## kieled 的"iOS 27.2 已验证"到底几分真？
+
+诚实结论：**部分真，部分是写作问题**。
+- ✅ 真的部分：QEMU 里 27.2 用户态启动过（darwin26-boot.md 有记录）；内核驱动栈编译全通；
+  PCIe/peach WiFi 栈代码是真给一加15 写的；12/24 前后有一系列真机 bring-up 提交
+- ⚠️ 存疑的部分：README 状态表写"iOS 27 userspace verified on the phone (2026-12-24)"，
+  但他们自己的 Documentation/building.md 白纸黑字写 **"Not loaded on a phone since"（2026-11-16 构建后没在手机上加载过）**——
+  这两句直接矛盾。而且 wifi.c 还是 WCN6750（POCO）的代码。
+- 判断：他们可能在 12/21-12/24 之间真的上机测过一部分（内核+部分驱动），但"完整 iOS 27.2 桌面"
+  没有像 infiniti-darwin v160 那样的视频+20/20 日志证据。
+
+## 我们仓库的定位（最诚实）
+- iOS 26.6.2 用户态：byron 同 SoC 全链真机证（相机/声音/传感器/网络全通）
+- iOS 27.2 用户态：infiniti-darwin 桌面已证（这台手机自己）
+- 我们的工作 = 把两边的成果合流到同一棵内核树 + 提供构建链和 runbook
+- 解 BL 后我们自己上机验证，用日志说话
