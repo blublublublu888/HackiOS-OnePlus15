@@ -1,0 +1,49 @@
+# 设备身份选择 + 灵动岛问题 — 2026-12-30 13:50
+
+## 为什么各家都用 iPhone12,1（iPhone 11）？
+
+不是"非得是 11"，是**第一次成功移植用的就是它，后面的仓库都跟着抄**：
+1. **infiniti-darwin 首跑用的 iPhone12,1**——他们解释过原因：
+   "iPhone19,7 (iPhone 18 Pro Max) DeviceTree/IPSW identity is not available here (only
+   iPhone12,1 is known), so no fake identity is used"——手头只有 11 的文件，且拒绝伪造
+2. **xnu-12377 内核对 iPhone11 的兼容路径最成熟**（HackiOS 主线的 renoir/验证机就是 11 类硬件）
+3. iPhone12,1 = A13，无 PAC——内核的 arm64e PAC 修复（byron 0007）是后来加的，现在 SM8850
+   的 PAC 已经能处理
+
+## iPhone12,1 身份在一加15 上的实际表现（infiniti-darwin 实测）
+- About 页显示 "iPhone 11"（无害，纯显示）
+- 锁屏/主屏/设置/控制中心全正常
+- **灵动岛**：iPhone 11 没有灵动岛硬件——所以桌面上**没有灵动岛 UI**，顶部的挖孔
+  （摄像头开孔 78×141px）就只是个开孔，状态栏正常绕过它
+- SpringBoard 按 iPhone 11 的布局渲染（无岛、无实时活动）
+
+## 灵动岛怎么办？（三个层次）
+
+### 层次 1：你现在问的——桌面顶部那个黑挖孔
+iPhone11 profile 下**不渲染岛**，挖孔区域就是黑的（OLED 不发光），状态栏文字避开。
+实际观感：跟 Android 一样，就是个摄像头孔。**没有任何问题**。
+
+### 层次 2：想要灵动岛 UI（黑色药丸 + 实时活动）
+iOS 的灵动岛是 SpringBoard 按"设备是否有岛"渲染的。要出岛需要：
+- 设备身份换成有岛的机型（iPhone14,1/14,2/15,2/16,1/17,1…）→ 但那些机型的 DeviceTree/
+  框架偏移没人为 SM8850 移植过，全部要重做（infiniti-darwin 说过 iPhone19,7 不可得）
+- 或者 hackiosk 式改造：kieled 的 `components/island/inject_island.c`（15KB，已提取）
+  就是在 iPhone11 profile 上**注入岛渲染**的补丁——挖孔位置画黑色药丸 + 实时活动 UI
+-kieled 的 island 组件就是干这个的，可以后续采纳
+
+### 层次 3：真正的实时活动数据（外卖进度/比赛比分）
+那要 App 生态支持 + ActivityKit 推送——是在岛 UI 有了之后的应用层事情，后置。
+
+## 顺便回答"保证进 26 桌面"
+- 进桌面的配方 = v160（27.2）+ byron 26.6.2 用户态，两者都已在本机/同 SoC 真机证过
+- 26.6.2 的 IPSW 签名关了，但 HackiOS 不走 Apple 验证（fastboot boot + 自建 ramfs），
+  **需要的是 IPSW 文件本身**，社区存档里找（招人帖已列）
+- 如果 26.6.2 文件一时找不到：27.3.1（现在有签名）先跑通桌面（v160 配方就是 27 系），
+  26.6.2 的用户态配方等文件到手再切换——两条路都保桌面
+
+## 设备身份选项汇总
+| 身份 | pros | cons | 用在 |
+|---|---|---|---|
+| iPhone12,1（11）| 全部上游已证、文件可得、无 PAC 兼容历史 | 无岛 UI、显示 iPhone 11 | **主线（v160/byron 同款）** |
+| + kieled island 注入 | 有岛 UI | 多一个组件要调 | 二阶段 |
+| iPhone14+（有岛机型）| 原生岛 | DeviceTree/偏移全要重做，无人证过 | 不推荐 |
