@@ -73,5 +73,5 @@
 - **USB**（#27）：kieled `usb-sm8850`（Apple USB 0x05AC:0x12A8，opt-in usb_apple=1）已验；MTP/AFC 文件传输、OTG 要配用户态。
 - **游戏/热**（#28）：王者荣耀 120fps 要实测并对齐 K90 的 Mesa/Turnip/温控；kieled 只验到桌面流畅。
 - **AirDrop/AirPlay**（#29）：K90 有；OP15 未验，后置可选。
-- **霍尔**：DTBO/主线树里名 `gpio-hall-sensor` 的节点下只有魔方键（oplus-magic-buttom，GPIO97），**没有找到独立霍尔节点**；并入 #7。真机 FDT 拿到后再核对一次。
+- **霍尔（20:50 更正）**：一加15 **有**霍尔 = ROHM **BU52053NVX**，在 `ota/firmware/sensors/config/kaanapali_bu52053nvx_0.json`（owner sns_bu52053nvx、.hall、I2C bus 4、IRQ 65、vddio L1B_E0），**走 SSC**；设备树里 `gpio-hall-sensor` 节点下只有魔方键（GPIO97），两者不同。用途：磁吸/翻盖保护套（智能皮套，合盖灭屏/开盖亮屏）→ 已建 **#30**（低优先/可选，自定义 daemon 做锁屏/亮屏）。
 - **魔方键已动工**（2026-12-30 晚）：kieled `buttons.c` 增加 TLMM GPIO97 轮询（active low）→ `HAKIOS_BUTTON_ACTION`（5）；`include/board/input.h` + userland 副本加常量；`userland/userdata/src/inject.c` 先映射到 HID Consumer Mute（0xE2）；board.dts `buttons { magic-key = <97>; }`；boards.py schema/generated 已加 `magic_key`；`boards.py check` 通过；内核重编中。等真机验证是否被 SpringBoard 当静音键处理，再决定 Action Button hook。
