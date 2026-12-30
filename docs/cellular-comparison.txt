@@ -1,0 +1,71 @@
+# 基带（cellular/modem）对比分析 — 我们 vs kieled vs byron — 2026-12-30 14:15
+
+## 各家的基带代码真实度
+
+### 我们的 infiniti_modem.c (549KB, from NX789J hakios_nx789j_modem.c)
+- **SM8750 (NX789J) 的基带**，不是 SM8850 的
+- 但它有个巨大的优势：**分级探针设计**（mpss_probe=1..3 只读→受控 PAS→短生命周期启动→完整）
+- 架构（PAS/SMP2P/GLINK/QRTR/QMI/DMS/UIM/NAS）**跨 SoC 通用**——SM8850 基带同构
+- 已把 SM8850 地址合入（mss@4080000/IPCC 0x1106000/ADSP 0xa1400000）
+- LUN4 modem_b FAT16 审计、SMMU IPA v5.5 SID 检查——都是为 NX789J 写的，需 SM8850 化
+
+### kieled 的 mpss.c (285KB)
+- **POCO X5 Pro (redwood, SM7325) 的基带**——不是一加15 的
+- 无 SM8850/kaanapali 引用
+- 价值：架构参考（跟我们同源，都是 HackiOS 主线的 mpss）
+
+### byron 的 cellular patch (0008+0016)
+- **SM8850 的基带真机验证**：5G 数据+双卡识别+CommCenter 原生栈+IPA v5.5
+- `mpss.c`（SM8850 版）+ `ipa.c`（IPA v5.5, BCM x/y, 0xb000 SRAM, ep17/ep24）
+- `pdp.c` (763 行) + `bb_qmux.h` (1102 行) + `bb_sahara.h` + `bb_wds.h` + `bb_activation.h` + `bb_board.h`
+- `HakiosBaseband.cpp` (1295 行) + Clients/Policy/Radio/Wds inc（IOKit 基带服务）
+- `inject_bb.c` (1743 行) + `inject_bb_cxx.cpp`（用户态 CommCenter 注入）
+- 已提取到我们驱动目录 ✓
+
+## 基带固件确认
+- 一加15 OTA: amss.bin/amss20.bin + modem.mdt/b00-b27 + rf_config/rffe 80+ + mcfg 1219 文件 ✅
+- kieled 的 ipa_fws.elf 引用 → fw_ipa_gsi_5.5_p.elf（一加15 modem imagefs 有 ✅）
+- TMEL: tmel_peach_20.elf（peach WiFi 的 TMEL 固件，modem imagefs 有 ✅）
+
+## 活跃度对标 K90 的差距分析
+
+K90 (annibale) 基带做到的：
+- 4G/LTE 数据上网 ✓、双卡 ✓、信号栏 ✓、SMS 原生 CommCenter ✓
+- VoLTE/IMS 通话 ❌（他们也没做）
+
+byron 基带做到的（同 SoC）：
+- 5G/LTE 数据 ✓、双 SIM ✓、信号栏 ✓、Settings→Cellular UI ✓
+- VoLTE/IMS 通话 ❌（"interactive toggles pending"）
+
+**我们搬 byron 的基带 = 直接对齐 K90 的活跃度**（数据+短信+信号都有了，VoLTE 大家都没有）。
+
+## 基带移植计划（解 BL 后）
+
+| 步骤 | 内容 | 依赖 |
+|---|---|---|
+| mpss_probe=1 | 只读审计（地址核对，零写入）| 无 |
+| mpss_probe=2 | PAS 签名+加载（不启动 Q6）| 1 |
+| mpss_probe=3 | 短启动+GLINK/QRTR+DMS/UIM 查询 | 2 |
+| modem=1 | 完整启动+IPA 数据面（byron 0008 配方）| 3 + 固件 staging |
+| CommCenter | byron 0016 的 HakiosBaseband（用户态注入）| modem=1 + iOS 用户态 |
+| VoLTE | IMS 栈（byron 也没做，后置）| 以上全 |
+
+## 已就位的基带文件（113 文件驱动目录里）
+- infiniti_modem.c (549KB, 探针+协议栈，地址已 SM8850 化) ✅
+- infiniti_bb_qmux.c (182KB, QMI 编解码) ✅
+- infiniti_bb_efs.c (59KB, EFS RAM shadow) ✅
+- infiniti_qmi.c (26KB, QMI 传输) ✅
+- drivers_board_pdp.c (763 行, from byron) ✅
+- drivers_board_bb_qmux.h (1102 行, from byron) ✅
+- drivers_board_bb_sahara.h (250 行, from byron) ✅
+- drivers_board_bb_wds.h (124 行, from byron) ✅
+- drivers_board_bb_activation.h + bb_board.h (from byron) ✅
+- drivers_iokit_HakiosBaseband.cpp (1295 行, from byron) ✅
+- hakios_bb_bridge.h (24KB, 接口) ✅
+- hakios_ipa_v55.c (254KB, IPA v5.5) ✅
+- hakios_mhi_boot.c (6KB, MHI 启动) ✅
+- fw_ipa_gsi_5.5_p.elf (modem imagefs) ✅
+- 基带固件 1219 文件 (modem/ 目录) ✅
+
+**结论：基带的代码量已经超过 K90 的基带（我们 1.3MB vs 他们约 800KB），且分级探针设计更安全。
+缺的只是真机验证和 byron patch 0008/0016 的用户态部分（已提取待集成）。**
