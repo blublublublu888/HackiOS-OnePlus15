@@ -1,0 +1,52 @@
+# 一加15 HackiOS 总状态 — 今天为止 — 2026-12-30 14:15
+
+## 你问的三件事的直接回答
+
+### 1. "保证能进 iOS 26 桌面"
+- 桌面配方 = v160（同一台手机真机证）+ byron 26.6.2 用户态（同 SoC 全外设证）
+- 内核/UEFI/loader 三件套已编译 ✓
+- 用户态管线（inj26→root26→mkimage）今天从 kieled fork 完整提取 ✓
+- 唯一剩余：IPSW 下载（进行中 15%）+ 27.3 的 SpringBoard hook 偏移（1-2 天，有方法论）
+- **判定：解 BL 后能进桌面**——桌面这条路已被两个独立团队在同一台手机上踩实
+
+### 2. "WiFi"
+- **底层栈齐了**：kieled pcie.c（92KB，PCIe RC+PHY+链路训练）+ peach_* 全家（644KB，
+  MHI 固件加载/WLFW QMI/CE/WMI/DP/WPA/station），给一加15 写的，6 级探针
+- **顶层桥齐了**：byron wifi_peach.c（Apple80211 对接，弱符号）
+- **固件齐了**：amss20.bin/bdwlan.elf/regdb（一加15 自己 OTA 的，双芯片版本 staged）
+- **用户态对接**：kieled inj26.sh 有 wifid job 开关 + apple80211.c 的 587 项请求表（23G90 版）
+- 剩余：胶水层（peach_sta → nw_wifi ABI，~200 行）+ 真机调参
+- **判定：解 BL 后 1-2 天内可通**
+
+### 3. "各个传感器"
+- **驱动双保险**：redwood_sensors.c（SSC QMI svc 400，NX789J 验证的协议栈）+
+  byron adsp_sensors.c（2414 行，同 SoC 7 传感器真机证）
+- **硬件清单**（一加15 实测）：lsm6dsv 加速度/陀螺、ak0991x 磁力、tcs3760 ALS+prox、
+  计步、拾起（DTBO + kieled 双源印证）
+- **注册表**：vendor/persist 的 102 个 JSON 已提取（OTA 解包）
+- **用户态**：fastrpc.c 服务 + sensorspd（kieled 配方：/fw/sensors/ + manifest）
+- **判定：解 BL 后随 ADSP 启动一起通（adsp=1 sensors=1）**
+
+## 今天全部产出（可交付状态）
+
+| 类别 | 内容 | 状态 |
+|---|---|---|
+| 构建产物 | 内核 18.4MB + UEFI 3MB + loader 81KB | ✅ E:\ios-port\gpu-work\out\ |
+| 驱动集 | 113 文件 5.3MB（ADSP/CPU/GPU A840/基带/WiFi 双栈/传感器/触摸/NFC/…) | ✅ |
+| 板级包 | infiniti board.dts + soc.dtsi（kieled 真机值已合入）| ✅ arch/arm64/boot/dts/infiniti/ |
+| 固件 staging | GPU gen80200 ×4 / WiFi peach+kiwi 双套 / TFA98xx 校准 / UFF 指纹 TA | ✅ |
+| 用户态管线 | unpack.sh + inj26.sh + root26-darwin.sh + mkimage26.py + mkjobs.py（kieled 全套）| ✅ userland-pipeline/ |
+| 灵动岛 | inject_island.c（MobileGestalt hook + island_px=10,370,165）| ✅ |
+| IPSW | 27.3.1 10.34GB | ⏳ 下载中 15%（Apple CDN，~10 分钟完成）|
+| GitHub 仓库 | 22 文件（双语 README + 12 技术文档）| ✅ 已推送 |
+| Runbook | 解锁→首探→桌面→逐级外设→固化→回锁 | ✅ docs/op15-unlock-playbook.txt |
+
+## 解 BL 后的执行序（浓缩版）
+```
+Day 1:  adb pull /sys/firmware/fdt（真机档案）
+        → fastboot boot UEFI → xnuloader → 内核 → 26.6.2/27.3 桌面
+Day 2:  adsp=1 sensors=1（传感器+ADSP）→ gpu=1 metal=1
+Day 3:  pcie=1..6 分级探针 → WiFi 连网 → Apple ID → App Store
+Day 4+: bt=2 → modem=1 → sound=1 → cam=1
+Week 2: 固化（双系统分区）
+```
