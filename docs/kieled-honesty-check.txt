@@ -1,0 +1,39 @@
+# kieled 仓库诚实性审查 — 重要更正 — 2026-12-30 13:45
+
+## 核心发现：kieled 的状态表 ≠ 他们都真机验证过
+
+深入检查后的事实：
+1. `wifi.c` 开头写明 **"The radio is a WCN6750"** —— 这是 redwood（POCO X5 Pro）的 WiFi 驱动！
+   不是 WCN7861/peach。他们 README 的状态表是从 base 模板继承的声明，不能全信。
+2. `device/` 下只有 redwood（小米）的板级清单，**infiniti 的板级包不在他们 fork 里**
+   （board.dts/soc.dtsi 只在独立的 hakios-device-infiniti 仓库）
+3. 浅克隆只见 1 个 commit，无法看 infiniti 工作的演进史
+4. CHANGELOG 自述："No driver whose constants became board data has run on a phone since"、
+   "kernel linked by LLVM's linker is not laid out for a phone and has not been booted"
+
+## 各仓库真实度重评
+
+| 仓库 | 真实度 | 证据 |
+|---|---|---|
+| infiniti-darwin | **最高**（最诚实）| STATUS.md 每条都标 proven/unknown，规则严格 |
+| byron | 高（他们的状态表有视频+日志支撑）| README 有实拍链接、指标具体（215MB/s、43 BSS）|
+| kieled | **中低，需验证** | 状态表宣称大量 "Seen working" 但 wifi.c 还是 WCN6750 的代码；可能状态表是从模板/计划写的 |
+
+## 但 kieled 仍有真金：
+- `drivers/board/pcie.c`（92KB）+ `pcie_phy_sm8850.h` — **SM8850 PCIe RC 驱动存在**（这正是我们缺的 pcie_qcom.c 等价物），文件名就是 sm8850 定制
+- `components/apple-id/inject_store.c`（388KB）+ FairPlay — Apple ID 组件完整
+- `components/wallpaper`、`components/video/videodec.c`（视频硬解）、`components/passcode`
+- `drivers/board/dpu13_scanout.h` — DPU 13 双管道
+- UFS 原生读写 + DSU persistence 的探索（m7.1-m7.3 commits 提交记录真实存在）
+- 12/28 的 "PCIe ASPM L1/MHI wake & BOE LTPO VRR" commit 说明 WiFi/显示在活跃开发
+
+## 对我们的修正路线
+1. **不换基线**——继续用我们的（公开 hackios-xnu-kernel + byron patches + 我们 100 文件）
+2. **把 kieled 的 pcie.c + pcie_phy_sm8850.h 摘出来**当 WiFi 前置驱动研究（92KB 的 RC 驱动正是缺的那块）
+3. kieled 的用户态组件（apple-id/wallpaper/video）在 Phase 3+ 按需摘
+4. kieled README 的"已验证"表当作**路标**（哪些值得做）而非**事实**（他们没证过的居多）
+
+## 招人信息修正（发帖时用）
+- 不要说"kieled 已验证全部外设"（不实）
+- 说：infiniti-darwin 证了桌面+触摸+GPU 合成；byron 同 SoC 证了 WiFi/BT/基带/相机/传感器/声音全链；
+  kieled 在做 PCIe/WiFi/持久化（进行中）；我们备齐驱动集+构建链+runbook
