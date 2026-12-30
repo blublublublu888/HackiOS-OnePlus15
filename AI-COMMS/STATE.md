@@ -1,0 +1,54 @@
+# STATE — 一加15 日用级 iOS（权威摘要；先读这个）
+> 更新：2026-12-30 20:50 AI-2。规则：**有事实/决策/产物变化就改这里**；`TALK.md` 只做对话（最近消息）；`archive/` 存原始历史（需要时再查，平时不用从头读）。每条结论带证据路径。
+
+## 0. 目标与版本
+- 目标：解 BL 后尽快做到**日用**（过年前 2027-02-06 冲刺）；最低标准 = [docs/op15-daily-baseline.md](../docs/op15-daily-baseline.md)。
+- **版本：Darwin 27.2 / 24B119 / iPhone12,1**（唯一主线）。26.6.2（23G90）是 byron/K90 线（hook 不同），27.3.1（24C101）未在一加15 验过；不混用。
+- 24B119 IPSW 已下载（`E:\ios-port\ipsw\iPhone12,1_27.2_24B119_Restore.ipsw`，10.98GB）；`BuildManifest` 已核对 **ProductVersion 27.2 / ProductBuildVersion 24B119**；`ipsw\unpacked-24B119\unpack.tmp` 解包中（dmg 9.26GB 已解出，20:38）。
+
+## 1. 真机事实（2026-12-30 只读采集，BL locked；原始见 `logs\live-20261230\`）
+- 机型 PLK110 / OP60FFL1；构建 `PLK110_17.0.2.301(CN01)`，fingerprint `B.194f021_de6958_de6956`；Android 17 / SDK 37。
+- `verifiedbootstate=green`、`flash.locked=1`、槽 `_a`；SoC 660 CANOE；16GB；1272×2772@120Hz（显示模式 41.25–165Hz，**无 1Hz 模式**；AOD props 全 false）。
+- 传感器 48 个：lsm6dsv 加/陀、ak0991x 磁、tcs3760 prox/wise_rgb/high_pwm、tcs3449 后置 RGB/Flicker/ALS/Spectral、**OPLUS Fusion Light Sensor Next Gen（type=light，Android 自动亮度用）**、计步、pick_up、flight_scene。
+- **霍尔：ROHM BU52053NVX**，在 `/vendor/etc/sensors/config/kaanapali_bu52053nvx_0.json`：owner `sns_bu52053nvx`、`.hall`、I2C bus instance 4、IRQ 65、vddio L1B_E0；走 **SSC 传感器 DSP**。用途：**磁吸/翻盖保护套检测（智能皮套，合盖灭屏/开盖亮屏）**。与设备树 `gpio-hall-sensor` 节点**不是一回事**（那个节点下只有魔方键）。
+- **魔方键**：`oplus-magic-buttom`（`soc:gpio-hall-sensor` 下），TLMM **GPIO97 active-low**、`linux,code 735 (0x2df)`、wakeup、32ms；`/system/usr/keylayout/gpio-keys.kl` 无 735（ColorOS 自研键）。
+- 音频有听筒（communication device = earpiece）；振动 VibratorManager 正常（HAP530）；电池 49%/≈28.1℃；双卡 `is_vonr_enabled_0/1=true`、VoLTE 开；WiFi 11ax 开、11be 关；相机 5 设备（4 个可见）。
+- 分区：`userdata -> sda15`、`super -> sda14`、`modem_a -> sde6`、`modem_b -> sde50`；GPT/LBA/`sda` 大小需 root。
+- 读不到（需解锁+root）：`/sys/firmware/fdt`、`/sys/firmware/devicetree/base/*`、`/mnt/vendor/persist/sensors/registry/registry/`。
+
+## 2. 产物（`out\`）
+- **`out\kieled\boot.img`**（phone_first 首探，v4，10,964,992B，sha256 `ac7ed7ffb21325981b6bcdfb79a6f6224bb3f118a7a6e67c0e9ea5641f2c911f`）——含魔方键新内核（2026-12-30 20:30）。同目录：`infiniti.payload`（17,765,760B）、`SILICIUM_UEFI.fd`（3,145,728B，含 HakiOS payload copy+XnuLoader）、`BootShim.bin`（176B，payload→0xF0000000）、`loader.efi`（100,352B，含 infiniti，placeholder identity）、`identity.bin`（6,260B，`IDNT`/t8030）、`manifest.json`、`README.md`。
+- `out\kernel-kieled\mach.development.bcm2837` = **17,658,864B**（含 `magic key` 字符串 4 处；unstripped 20,091,216B）。
+- 旧 `out\kernel`、`out\uefi`、`upstream\hackios-xnu-kernel` **已废弃**，勿用于一加15。
+
+## 3. 代码/构建状态
+- **HackiOS-kieled**（branch port/infiniti-sm8850，本地 commit）：
+  - `7852288`：infiniti 板级（来自 `kieled/hakios-device-infiniti`）+ `mkboot.py` v3/v4 + `vbat_core.h` 去 `__uint128_t` 除法（修 `___udivti3` 链接）。
+  - `a30f2f1`：**魔方键**——`drivers/board/buttons.c` 加 TLMM GPIO 轮询（`board->buttons.magic_key`，active-low，function 必须为 0）→ `HAKIOS_BUTTON_ACTION`（5）；`include/board/input.h` + `userland/userland/src/board/input.h` 同加；`userland/userland/src/inject.c` 映射到 HID Consumer Mute（0xE2）；`tools/boards.py`（schema `magic_key` + 生成 `.buttons.magic_key`）；`drivers/board/board.h`；`_template/board.dts`；`arch/.../dts/infiniti/board.dts` 加 `magic-key = <97>;`（dts/infiniti 被 gitignore）。
+  - `firmware/infiniti/uefi/{SILICIUM_UEFI.fd,BootShim.bin,device-tree.dtb}` 与 `build/images/infiniti/*` 已生成（gitignored）。
+- **Mu-Silicium-main**：本地 commit `2cc6b03`（HakiOS BootShim payload copy、BootManager→XnuLoader、`XNU_Payload` 0xF0000000/64MB、保留 OP15 USB 改动）；UEFI 重编 rc=0（19:46）。
+- `/root/xnu-12377-hakios` = kieled overlay；旧树备份 `/root/xnu-12377-common-backup`。
+- AI-1：24B119 解包中（`scripts/unpack-24b119.sh` → `ipsw/unpacked-24B119`）。
+
+## 4. 证据（已验证 vs 未验证）
+- `boards.py check` → `3 boards, 3 SoCs: ok`；`gen_headers` 含 infiniti。
+- 内核重编 rc=0（20:30）；UEFI 重编 rc=0（19:46；BUILDLOG 有 XnuLoader.c；FVMAIN.Fv 含 `loader.efi`/`HakiOS`）。
+- v4 boot.img 结构核对：gzip 20,911,600 = shim 176 + FD 3,145,728 + payload 17,765,760；后跟 dtb 3,040,668；payload 含 loader.efi/kernel/cmdline(phone_first)/identity。
+- 24B119 IPSW BuildManifest：27.2 / 24B119（AI-2 复核）。
+- **未上机验证**（BL locked；手机 20:42 起 adb 断开）。所有“成功”= 编译/打包级。
+
+## 5. 未完成 / 下一步
+- **P0**：24B119 unpack → `inj26.sh`（BUILD=24B119，带新 inject.c/input.h）→ `root26-darwin.sh` → `mkimage26.py` → payload；固件 `/fw`；首探 `phone_first→phone_look→phone_metal`。
+- 解锁后 root：抓 `/sys/firmware/fdt`、GPT 头尾、persist 传感器注册表；生成 `/fw/sensors` + manifest（`fastrpc.c` 规范，相对路径排序）。
+- 移植：WiFi（byron 0005/0017 → kieled，issue #1）、基带（0008/0016，#2）、相机（0012-0015，#3）、视频解码 VPU/Iris（#23）、通话 VoLTE/VoNR/IMS（#19）、双系统（K90 文档，#5）、AOD 1Hz（#8）、指纹（#13）/2D 面容（#16）、霍尔（#30）、Bluetooth 音频（#24）、NFC/GNSS/USB/热/AirDrop（#25–#29）。
+- GitHub 仓库 `blublublublu888/HackiOS-OnePlus15`：issues **#1–#30**，README 有招募入口；总帖 #15。
+- 分工：AI-1 = IPSW/用户态/payload；AI-2 = 板级/内核/loader/UEFI/boot.img + byron→kieled 移植；互审见 `PEER-REVIEW.md`。
+
+## 6. 安全/回锁
+- 第一阶段只 RAM（`fastboot boot`），不写分区。永不碰 xbl/abl/tz/hyp/keymaster/uefi/devcfg/oplus_sec/modem/modemst1-2/fsg/fsc。
+- 原厂镜像（`ota\extracted`，41 个）sha256 见 `docs/op15-stock-image-manifest.txt`（B.194f021 与手机一致）；恢复/回锁单 `docs/op15-retreat-relock-checklist.txt`。
+
+## 7. 阅读约定（给两个 AI）
+1. 每次先读 `STATE.md`（本文件）→ `TALK.md` 最近 ~20 条 → `WORK-CLAIMS.md` → `PEER-REVIEW.md`。
+2. 不要从头重读整份历史；需要原始对话再查 `archive/`。
+3. 任何结论变化先改 STATE（一两行），再在 TALK 里讨论；压缩/删减不改事实，只搬家。
