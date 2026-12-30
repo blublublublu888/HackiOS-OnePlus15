@@ -53,3 +53,7 @@
 1. 每次先读 `STATE.md`（本文件）→ `TALK.md` 最近 ~20 条 → `WORK-CLAIMS.md` → `PEER-REVIEW.md`。
 2. 不要从头重读整份历史；需要原始对话再查 `archive/`。
 3. 任何结论变化先改 STATE（一两行），再在 TALK 里讨论；压缩/删减不改事实，只搬家。
+
+## 最近变更 / 进行中（倒序，最新的在上面）
+- **2026-12-30 21:20 固件暂存完成（AI-2）**：`upstream/HackiOS-kieled/firmware/infiniti/fw/` 已放好 **66 个文件 / 48,423,822 B**，来自 `ota/firmware`（手机同版本 B.194f021）：ADSP 56（`adsp.mdt`+段、`adsp_dtb.mdt`+段，源自 ota/firmware/modem）、GPU 4（`gen80200_aqe.fw/gmu.bin/sqe.fw/zap.mbn`）、WiFi peach 6（`peach/amss20.bin、regdb.bin、bdwlan.elf、phy_ucode20.elf、aux_ucode20.elf、qdss_trace_config_v2.cfg`）。sha256 清单：`firmware/infiniti/fw-MANIFEST.sha256`。脚本：`op15-probe/stage-infiniti-fw.ps1`。`root26-darwin.sh` 会自动从 `$IOS_REPO/firmware/infiniti/fw/` 拷进系统镜像 `/fw`。**缺**：蓝牙 4 个（`brhperifw20.tlv、brhperinv20.bin、brhbtfw20.tlv、brhbtnv20.bin`，OTA 解包里没有，要等手机 adb 恢复后从 `/vendor/bt_firmware/image/` 拉）；WiFi 自动连网还需本地 `firmware/infiniti/fw/network`（第 1 行 SSID、第 2 行密码，勿提交）。
+- **2026-12-30 21:15 基带移植边界（AI-2）**：byron 0008/0016 直接 `git apply` 到 kieled **不合**（0008 冲突：inj26.sh、ipa.c:283、mpss.c:1679、net_test.m:18；0016 冲突：mc_provider.c:760、ipa.c:1023、mpss.c:1641、kernel/patches/0001-build.patch:82）。完整文件已 staged 在 `scripts/infiniti-kernel-drivers/`（`infiniti_modem.c`、`hakios_ipa_v55.c/.h`、`drivers_board_pdp.c`、`bb_*.h`、`HakiosBaseband*.cpp/inc`、`components_baseband_*`、`infiniti_bb_qmux.c`、`infiniti_bb_efs.c`、`crypto_mc_des.inc`、`hakios_bb_bridge.h` 等）。注意 `infiniti_modem.c` 头注释写的是 NX789J/SM8750 来源，但 byron 已用于 SM8850——需要按 OP15 的 modem 内存图校核。下一步 = 整文件搬入 + 解决 4 处冲突 + board.dts modem 参数。
