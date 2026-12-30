@@ -1,0 +1,58 @@
+# 重大突破：byron（小米 17 Max）—— 同 SoC 同芯片全家桶真机验证补丁 — 2026-12-30 10:45
+
+## 仓库
+DannerTomas/HackiOS-byron（已克隆到 upstream\HackiOS-byron，2.9MB）
+- **同 SoC**: SM8850 "Canoe"（跟一加15 一模一样）
+- **同 GPU**: Adreno 840v2 0x44050a01 Gen8.2.1
+- **同 WiFi 芯片**: WCN7860 "Peach" 17cb:110e（PCIe0）
+- **同 BT**: WCN786x "Ganges" UART
+- **同基带**: SM8850 modem PAS 0x04080000 + IPA v5.5
+- 同屏幕方案: DSC cmd 120Hz, DSI 0x9ac0000, splash 0xFC800000
+- 同触摸: Synaptics S3910(P) SPI spi@1a80000 IRQ 158
+
+## 真机验证状态（全部打过硬件）
+| 子系统 | patch | 状态 |
+|---|---|---|
+| **WiFi 7** | 0005 | ✅ 扫描 43 BSS、WPA2/WPA3、DHCP、Safari 浏览 0 掉线、BT 共存 |
+| **蓝牙 A2DP** | 0006 | ✅ AirPods Pro 配对播放（远距离断连已知问题）|
+| **5G/LTE 数据** | 0008+0016 | ✅ 双 SIM 识别、4G 上网、状态栏信号、CommCenter 原生栈 |
+| **摄像头** | 0012-0015 | ✅ 4 摄全通：主摄 S5KHP9 对焦、超广角、前摄、拍照保存 |
+| **ADSP** | 0004 | ✅ 5.1s 引导、11 QRTR 服务、GPR/SPF ready |
+| **麦克风+双扬声器** | 0010 | ✅ DMIC 直驱 + TFA9866 立体声（一加15 是 TFA98xx 同家族!）|
+| **电池** | 0009 | ✅ TI 电量计 + PMIH010x 充电 → IOPMPowerSource |
+| **传感器 9/9** | 0018/0019 | ✅ 6/6 物理传感器实时流 + 指南针 + 抬手唤醒 + 自动亮度 |
+| **120Hz 直显** | 0009 | ✅ 零拷贝 DPU VIG0/VIG1 |
+| **GPU DCVS** | 0009 | ✅ 160-902MHz 温控分档 |
+| **三方 App** | 0017 | ✅ Reqable、Minecraft 实机跑（12GB 内存窗口 + AMFI DER）|
+
+## 已提取的完整源码（100 文件 / 4.7MB 驱动目录）
+新增 28 个文件:
+- wifi_peach.c (1012 行) — WiFi7 全栈桥接 ath12k
+- HakiosBaseband*.cpp/inc (3700 行) — 原生 CommCenter 基带 IOKit
+- adsp_sensors.c (2414 行) — 传感器 9/9
+- cellular.m (1812 行) — 蜂窝 UI
+- pdp.c + bb_qmux.h + bb_sahara.h — 基带协议
+- inject_auth.m / inject_noasset.m — VPN/资产门
+- MiniM2Scaler.cpp — 摄像头缩放器
+
+## WiFi 启动方式（真机配方）
+boot-args: `pcie_wifi=4`
+- SM8850 PCIe0 + AOP QMP wlan_pdc (15/15)
+- wifi_peach.c 弱符号桥接 ath12k.o
+- iOS Apple80211 + KEV_IEEE80211_CLASS MCLBYTES 修复
+- 0017: 32MiB O(1) SKB DMA slab（高速下载稳定）
+
+## 与 NX789J/K90 的路线对比
+- **byron 是同 SoC 的一切问题的答案**：比 NX789J(SM8750) 近一代，比 K90(annibale/8 Elite Gen4) 近两代
+- 我们的 hakios_soc.c/rsc/ipcc/adsp 地址全部与 byron 印证一致
+- byron 用 iOS 26.6.2（跟 NX789J 同版本线），比 infiniti-darwin 的 27.2 更稳
+- BT 引脚: TLMM 24-27 (CTS/RTS/TX/RX) + PMH0104 GPIO5 —— 和一加15 设备树的 QUP uart 对得上
+
+## 下一步（BL 解锁后按依赖序）
+1. 进桌面（v160 配方 + byron 的 arm64e/VM 修正）
+2. `pcie_wifi=4` 起 WiFi → 连网 → Apple ID 登录（byron 的 coreauthd stand-in 在 0017 里）
+3. `bt=2 bt_delay=4` 起蓝牙
+4. ADSP (0004 配方) → 声音（TFA98xx + WCD939x）
+5. 基带 (0008+0016 配方) → 数据/SMS
+6. 摄像头 (0012-0015) → 全 4 摄
+7. 固化（双系统）照 K90 手册
