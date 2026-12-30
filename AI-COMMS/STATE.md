@@ -4,7 +4,7 @@
 ## 0. 目标与版本
 - 目标：解 BL 后尽快做到**日用**（过年前 2027-02-06 冲刺）；最低标准 = [docs/op15-daily-baseline.md](../docs/op15-daily-baseline.md)。
 - **版本：Darwin 27.2 / 24B119 / iPhone12,1**（唯一主线）。26.6.2（23G90）是 byron/K90 线（hook 不同），27.3.1（24C101）未在一加15 验过；不混用。
-- 24B119 IPSW 已下载（`E:\ios-port\ipsw\iPhone12,1_27.2_24B119_Restore.ipsw`，10.98GB）；`BuildManifest` 已核对 **ProductVersion 27.2 / ProductBuildVersion 24B119**；`ipsw\unpacked-24B119\unpack.tmp` 解包中（dmg 9.26GB 已解出，20:38）。
+- 24B119 IPSW 已下载（`E:\ios-port\ipsw\iPhone12,1_27.2_24B119_Restore.ipsw`，10.98GB）；`BuildManifest` 已核对 **ProductVersion 27.2 / ProductBuildVersion 24B119**；`ipsw\unpacked-24B119\unpack.tmp` 解包中（dmg 9.26GB 已解出，20:38）；`rootfs/` 目录已出现（20:40）。
 
 ## 1. 真机事实（2026-12-30 只读采集，BL locked；原始见 `logs\live-20261230\`）
 - 机型 PLK110 / OP60FFL1；构建 `PLK110_17.0.2.301(CN01)`，fingerprint `B.194f021_de6958_de6956`；Android 17 / SDK 37。
@@ -41,6 +41,7 @@
 - **P0**：24B119 unpack → `inj26.sh`（BUILD=24B119，带新 inject.c/input.h）→ `root26-darwin.sh` → `mkimage26.py` → payload；固件 `/fw`；首探 `phone_first→phone_look→phone_metal`。
 - 解锁后 root：抓 `/sys/firmware/fdt`、GPT 头尾、persist 传感器注册表；生成 `/fw/sensors` + manifest（`fastrpc.c` 规范，相对路径排序）。
 - 移植：WiFi（byron 0005/0017 → kieled，issue #1）、基带（0008/0016，#2）、相机（0012-0015，#3）、视频解码 VPU/Iris（#23）、通话 VoLTE/VoNR/IMS（#19）、双系统（K90 文档，#5）、AOD 1Hz（#8）、指纹（#13）/2D 面容（#16）、霍尔（#30）、Bluetooth 音频（#24）、NFC/GNSS/USB/热/AirDrop（#25–#29）。
+- **WiFi 移植起点（20:55 分析）**：kieled 树有 `apple80211.c`（已含 `HAKIOS_HAS_PCIE_WCN7861` → “WCN7861 (Peach)” 名称）、`pcie.c`、`peach_*.c` 底层、`wifi.c`、`peach_sta.c`；**缺 byron 0005 的 `drivers/board/wifi_peach.c`、`pcie_qcom.c`、`include/board/pcie_qcom.h`**。计划：①把 byron 的 `wifi_peach.c`+`pcie_qcom.c/.h` 带进来（或改成用 kieled 的 pcie/peach 底层）；②把 byron 0005/0017 对 `apple80211.c` 的 WCN786x 扫描/关联/状态钩子合到 kieled（byron 同时支持 23G90 与 27 的 assoc event，kieled 是 27 目标）；③board/feature 已开 `pcie-wcn7861`（pcie=1/2 探针）；④wifid 用户态 job（inj26.sh 已有开关）；⑤固件 peach/kiwi。目标是先编译通过、再上机 `pcie=1..6` → scan → DHCP。
 - GitHub 仓库 `blublublublu888/HackiOS-OnePlus15`：issues **#1–#30**，README 有招募入口；总帖 #15。
 - 分工：AI-1 = IPSW/用户态/payload；AI-2 = 板级/内核/loader/UEFI/boot.img + byron→kieled 移植；互审见 `PEER-REVIEW.md`。
 
