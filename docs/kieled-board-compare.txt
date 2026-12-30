@@ -1,0 +1,29 @@
+# kieled/hakios-device-infiniti 板级包对照 — 真机 phone.dts 验证的黄金数据 — 2026-12-30 13:20
+
+kieled 仓库（6 文件，12/21 建）= 一加15 真机 phone.dts 逐值验证的板级包，比 byron 移植价值更高。
+对标后已采纳的修正（全部落地）：
+
+## 已采纳的 kieled 真机值
+
+| 项 | kieled（真机） | 我们旧值 | 状态 |
+|---|---|---|---|
+| **ADSP carve** | 0xa1400000 / 80MB | ~~0x9F300000~~（当时误读 dtbo）| ✅ **已改 8 处**（hakios_soc 3 + adsp 4 + modem 1）；mdt phdr vaddr 0xa0749000..0xa3fa5000 落在此窗口三重印证；DTB 0x0a138000 不变 |
+| ADSP 语义 | no-apr / no-pmic-glink（AudioReach/GPR only）| — | ✅ 记录（我们 AudioReach 路线一致）|
+| 触摸供电 | io-supply **L4B_E0**，analog-enable **ppid 0x390** | L4I_E0/GPIO117 待定 | ✅ board.py 已更新 |
+| 蓝牙 | **WCN7861 Brahma**, UART qup3_se18@0x1994000（与 byron 完全互证！），固件 **brhbtfw20.tlv/brhbtnv20.bin** + brhperifw20.tlv | 待定 | ✅✅ 接线+固件名全齐，BT 可直接开工 |
+| BT 供电 | 6 轨 L2G/L3G/S1J/S2J/S7F/S8F（**S7F_E0 与 UFS 共享永不掉电**）| — | ✅ 记录 |
+| WiFi GPIO | wlan-en 16, sw-ctrl 18/19, **perst 102, clkreq 103, wake 104** | byron 只有 16/18/19 | ✅ 补齐 |
+| WiFi 芯片 | **WCN7861 (17cb:110e)** | peach(7880)/kiwi(7850) 两套 staged | ⚠️ 7861 介于两者；固件映射真机定 |
+| GPU 档位 | **18 档 Bin1(0xfc)**: 160..1200MHz, levels 0x32..0x1c0, speed-fuse 0x142, cpr-fuse 0x9dc | iceland 19 档（含假 539MHz）| ✅ **表已改**: 删 539/0x60（真机无此档），修正重复 646，加 1000MHz/0x180 第 16 档（HFI 上限），默认档 14 = 902MHz |
+| 背光 | **min=1, max=3515 (0xdbb), restore=1638 (0x666)** | min7/max0x1fff | 📝 记录（backlight 进 board 包时用）|
+| 震动 | **SPMI HAP530_HV**（PMIH010x@7, 0x7f0/0x7f1/0x7f2 + sdam 0x09d, vmax 1600, tap 3600, LRA 7692us）| 误判 SoundWire 版 | ✅ **改判 SPMI**（DTBO 的 swr_haptics 是另一路）|
+| 音量键 | vol-down = **PMH0101 GPIO6 (0x18d)**, vol-up = RESIN_N | 只知 pon 0x013 | ✅ 补齐 |
+| mic | WCD939**5**（精确型号）reset 161 | 161 ✓ | ✅ |
+| 闪光灯 | flash PPID 0x1ee + 温度报警 0x10a（PMH0101）| — | ✅ 新增 |
+| 扬声器 | TFA98**65** @0x34/0x35 qupv3_**se9**_i2c（gpio80/83），resets GPIO **2+160**，MI2S 122/125/123/124 | i2c0（=SE9 的适配器号，不矛盾）reset 2 | ✅ 双源互证 |
+| zap | 0x9959a000/0x2000, zap-must-authenticate | byron 同 | ✅ 三方一致 |
+| GMEM | 18432 KB | 12MB ✓ | ✅ |
+
+## 结论
+kieled 的 6 文件板级包 = 一加15 真机 phone.dts 的精炼版，**补齐了 byron 没公开的一加15 侧全部接线**。
+BT 接线+固件名两源互证 → BT 移植已无未知项。ADSP 地址矛盾定案（0xa1400000）。
