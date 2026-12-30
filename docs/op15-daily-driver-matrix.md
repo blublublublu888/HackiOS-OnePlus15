@@ -65,3 +65,13 @@
 - 亮度手动+自动（#10）· 加速度/陀螺仪 → 空间壁纸（#21，依赖 #6 /fw/sensors）· 网络 WiFi #1/数据 #2 · 解锁 指纹 #13 / 2D 面容 #16
 - 新增 issue：#17 微信、#18 抖音、#19 通话、#20 震动、#21 空间壁纸传感器、#22 最低日用基线总验收（tracking）、#23 视频解码 VPU/Iris。
 - 关键提醒：抖音/录像依赖视频解码（kieled 在 OP15 上未验证；K90 用 Iris 硬件解码，先 YCbCr 合成，再 SW VP9，再做 Iris+VideoToolbox，工作量“周到月”级）；通话需要 VoLTE/VoNR/IMS（不只是数据），这是独立大工程。两项都排 P1，过年前是冲刺目标、不保证。
+
+## 5. 补充（“还有啥”核对，2026-12-30）
+- **蓝牙**（#24）：kieled 已验 HCI/BLE/27.2 蓝牙 UI；**耳机音频 A2DP/HFP、自动重连、蓝牙功耗**未验。→ 不能忘，已立项。
+- **NFC**（#25）：OP15 `qcom,sn-nci`（I2C nq@28，IRQ75/VEN34/CLKREQ35）；K90 有 NFC 门禁卡可参考；Apple Pay（SEP）不做。
+- **定位 GNSS**（#26）：kieled 未列；依赖基带 + `components/location`，参考 byron。
+- **USB**（#27）：kieled `usb-sm8850`（Apple USB 0x05AC:0x12A8，opt-in usb_apple=1）已验；MTP/AFC 文件传输、OTG 要配用户态。
+- **游戏/热**（#28）：王者荣耀 120fps 要实测并对齐 K90 的 Mesa/Turnip/温控；kieled 只验到桌面流畅。
+- **AirDrop/AirPlay**（#29）：K90 有；OP15 未验，后置可选。
+- **霍尔**：DTBO/主线树里名 `gpio-hall-sensor` 的节点下只有魔方键（oplus-magic-buttom，GPIO97），**没有找到独立霍尔节点**；并入 #7。真机 FDT 拿到后再核对一次。
+- **魔方键已动工**（2026-12-30 晚）：kieled `buttons.c` 增加 TLMM GPIO97 轮询（active low）→ `HAKIOS_BUTTON_ACTION`（5）；`include/board/input.h` + userland 副本加常量；`userland/userdata/src/inject.c` 先映射到 HID Consumer Mute（0xE2）；board.dts `buttons { magic-key = <97>; }`；boards.py schema/generated 已加 `magic_key`；`boards.py check` 通过；内核重编中。等真机验证是否被 SpringBoard 当静音键处理，再决定 Action Button hook。
