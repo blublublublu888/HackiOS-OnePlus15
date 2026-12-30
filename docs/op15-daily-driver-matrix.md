@@ -7,7 +7,7 @@
 
 ## 0. 事实核对（先说实话）
 - **本地 K90 仓库（iola1999/hackios-redmi-k90-annibale，README v0.3.8）明确写：FairPlay / App Store ❌ 不列入项目目标**，应用走 TrollStore（本地 IPA/tipa）。你提到“K90 能在 App Store 下载、登录账号”——这与本地 v0.3.8 的 README 不符，可能是更新的版本或别的仓库/分支；把来源发我，我按那个对齐。**在拿到真机证据前，我们不把 App Store 写进过年前承诺**（要 FairPlay/DRM，不是小工程）。
-- **人脸解锁**：一加15 没有 Face ID 的结构光/TrueDepth 硬件，原生 Face ID 不可能；2D 软人脸既不安全也不兼容，**建议不做**，用“密码 + 指纹”。
+- **人脸解锁**：一加15 没有 Face ID 的结构光/TrueDepth 硬件，**原生 Face ID 不可能**；但 **2D 面容快速解锁**（前置摄像头出流 + iOS Vision 的人脸检测/比对 + 类似 K90 Touch ID 的“软件信任”解锁 hook）是可行目标，**和指纹并行做**。它不冒充原生 Face ID，安全等级与 K90 的 Touch ID 同类（软件信任、无结构光活体）；前置摄像头出流依赖相机栈（byron 0012-0015 移植）先跑通。
 - **超声指纹**：K90 用“软件信任”路线做到了 Touch ID；byron 没做；一加15 是 OPLUS UFF（SPI，IRQ 99/reset 82，TA uff_face/uff_gx 已备）。这是独立大工程，排 P3。
 - **游戏 120 帧**：K90 有《王者荣耀》渲染 RCA（docs/analysis/2026-12-08-rca-g37-honor-of-kings-rendering.md），说明它验证过；kieled 目前只验到“Metal/Turnip + SpringBoard 流畅”，**没有**一加15 上《王者荣耀》120 帧的证据。要按 K90 的 Mesa/Turnip/收帧路径逐项对齐。
 - **灵动岛**：kieled 已有 `components/island/inject_island.c`（MobileGestalt 回答 DeviceSupportsDynamicIsland=yes，`island_px=TOP,WIDTH,HEIGHT`，默认 8,230,88，`island=0` 关闭）。这是“常驻胶囊+活动时展开”的标准 iOS 行为；“不用时完全隐藏、用时再出现”需要在它基础上加一个“仅在有活动时显示”的 hook——小改动，P1。
@@ -37,8 +37,8 @@
 | 存储（读）| kieled 已验证 UFSHCI 4.0 只读 + native + AH8 | 已在；先确保固件/注册表从 UFS 读 | P0 | 已验 |
 | 存储（写）/持久化 | kieled 有 `darwin` 分区写（`ufs_write=1`+`storage{}`，只写本分区）、`var_apfs=1`/`root_apfs=`、`darwin-write.py`；**OP15 还没划分区/没配 storage{}** | 先 RAM-only 桌面；再按 K90 文档划 `darwin`(16G)/`darwin_var`/`darwin_nvram`(32M)；用 kieled 的 APFS 栈；每次写入前备份+回锁演练 | P2 | 高风险：改 GPT+root；先恢复原厂演练 |
 | 双系统/切槽 | K90 有完整方案（GPT carve + APFS + 闲置 boot 槽 loader + 5 秒菜单 + IBootControl 切槽 + 伴侣 App） | 先最小版：闲置 boot 槽放我们的 boot.img + `fastboot set_active` 手动切；后做菜单/伴侣/OTA 处理 | P2 | OP15 loader 无槽识别/菜单（我们的是一批 v4 boot.img）；K90 用 v1 loader 头区分——要改 loader 或另设标记 |
-| 指纹（Touch ID）| kieled/byron 都没做；OP15 UFF（SPI IRQ99/reset82，TA uff_face/uff_gx 已备）；K90 用软件信任做到了 | 移植 K90 的 TouchID 用户态方案 + 写 OP15 UFF 驱动（TA 通信/传感器）；分期 | P3 | 高难/高风险；不承诺年前 |
-| 人脸 | 无 TrueDepth/结构光 | 不做（真 Face ID 不可能；2D 软人脸不建议） | — | — |
+| 指纹（Touch ID）| kieled/byron 都没做；OP15 UFF（SPI IRQ99/reset82，TA uff_face/uff_gx 已备）；K90 用软件信任做到了 | 移植 K90 的 TouchID 用户态方案 + 写 OP15 UFF 驱动（TA 通信/传感器）；与面容并行 | **P2** | 高难/高风险；与面容线互相独立，谁先通谁先用 |
+| 人脸（2D 软面容）| 无 TrueDepth/结构光 → 原生 Face ID 不可能；但 2D 软件快速解锁可行：前置摄像头 + AVFoundation/Vision 人脸检测与比对 + K90 式软件信任解锁 hook | 依赖相机栈（byron 0012-0015 移植；先让前置摄像头出流）→ 用户态 daemon（Vision 人脸捕获/比对/活体可后置）→ 解锁 hook；不冒充原生 Face ID | **P2**（与指纹并行） | 安全等级=软件信任（同 K90 Touch ID）；依赖相机先通；可先做“亮屏 2D 解锁” |
 | App Store / FairPlay | 本地 K90 v0.3.8 README 明确非目标；byron 有 coreauthd/VPN stand-in + 第三方 App | 先 TrollStore（本地 IPA）；Apple ID 登录可试（byron 0017）；App Store 需你提供 K90 可用来源再评估 | P? | FairPlay 是 DRM 级难题，不承诺年前 |
 
 ## 2. 阶段与截止（过年前 ~5 周）
@@ -47,10 +47,11 @@
 - **第 3 周（P1/P2）**：Wi-Fi 连网；基带数据/SMS；开始相机；K90 式持久化/GPT 工具适配 OP15（先恢复演练）。
 - **第 4 周（P2）**：相机预览/拍照；双系统最小版（闲置 boot 槽）；AOD 1Hz；红外。
 - **第 5 周**：日用打磨（功耗实测、音量/亮度、热、稳定性）、回锁演练、发版。
-- **风险项（不保证年前）**：无线充电、Touch ID、VoNR/VoLTE、App Store/FairPlay、听筒通话路由。
+- **风险项（不保证年前）**：无线充电、Touch ID/2D 面容、VoNR/VoLTE、App Store/FairPlay、听筒通话路由。**指纹与 2D 面容两条线都立项、并行招人**（见 issues #13 / #16），不再把“面容”排除在外。
 
 ## 3. 招人（GitHub issues 已建，见仓库 Issues）
 - `[招募]` 总帖（认领方式/角色/仓库链接）
+- 安全：超声指纹（UFF）、2D 面容快速解锁（前置摄像头 + Vision）
 - 内核：Wi-Fi 移植、基带移植、相机移植、魔方键+GPIO 按键、AOD 1Hz、红外、无线充电
 - 用户态：24B119 用户态/payload、灵动岛隐藏、自动亮度/自动旋转组件
 - 平台：双系统 GPT/APFS/NVRAM/loader 槽/伴侣、恢复与回锁演练
