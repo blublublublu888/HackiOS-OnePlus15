@@ -28,7 +28,7 @@
 | 魔方键（Plus Key / magic button） | DTBO `oplus-magic-buttom`：gpio-hall-sensor 下，gpios TLMM 0x61（GPIO97，active-low）、linux,code 0x2df、wakeup、debounce 32ms；kieled 的 buttons 只做 SPMI 键 | 内核：在 buttons 驱动加 GPIO97 轮询/中断，报一个自定义 HID key；用户态：hook 成 iOS Action Button/静音切换（Shortcuts 或 ringer mute） | P1 | 需全新小驱动 + 用户态映射；先做“单击=静音切换” |
 | AOD 1Hz | kieled：`ltpo_vrr` boot-arg（AD296 LTPO VRR 遥测）、PosterKit idle-pause；**未见 AOD 成品**；K90 有 AOD 相关（docs 提到 Aurora/AOD） | 内核：AOD 进入时把面板切 1Hz + 只刷必要区域；用户态：SpringBoard 常亮显示（AOD）开关；参考 K90 的 AOD/亮度实现 | P2 | 屏幕 LTPO 支持；需真机调 |
 | 5G / 短信 / 信号 | kieled 无基带（mpss.c 是 SM7325）；byron 0008/0016 SM8850 真机验证（IPA v5.5、CommCenter、数据/SMS、双卡）；K90 到 5G/VoNR | 移植 byron 的 mpss/ipa/pdp/HakiosBaseband/inject_bb 到 kieled；OP15 modem 固件 1219 文件已备；`mpss_probe=1→3` → `modem=1` → CommCenter | P1 | 独立大工程；VoNR/VoLTE 后置（byron 也没有） |
-| WiFi 数据 / 热点 | kieled：只有 pcie/peach 底层（pcie=1/2 认到 17cb:110e），Wi-Fi 上层未做；byron 0005/0017 WCN786x Peach 真机验证 Wi-Fi7（WPA2/3、DHCP） | 把 byron 的 `wifi_peach.c`+apple80211 补丁移植到 kieled；OP15 固件 peach/kiwi 两套已备；`wifid` 用户态 job；热点依赖基带+WiFi | P1 | 独立工程；byron 的板级配置不能直接套 OP15 |
+| WiFi 数据 / 热点 | **kieled 已有完整栈**：`pcie.c` 模式 6/`wifi=1` = full station + en0，调用 apple80211；`peach_*` + `peach_sta.c`（WPA2-PSK/4-way/BA/HT/VHT/WMM）都在；旧设备 README 的“未做”已过时 | 无需 byron 移植（0005/0017 备选）；OP15 固件 ota\firmware\wifi（peach/kiwi）；`wifid` 用户态 job；热点依赖基带+WiFi | P1 | 固件进 ramdisk（`fw/peach/amss20.bin` 等）+ `wifi=1`/`pcie=6`；**真机验证 scan→join→DHCP→Safari** |
 | 相机 | kieled 未做；byron 0012-0015 SM8850 Titan 1080（4 摄，真机拍照/录像） | 移植 byron 相机栈到 kieled；补 OP15 传感器（IMX688 等）上电/寄存器序列 | P2 | 相机 HAL 用户态；需 OP15 传感器源码/DTBO |
 | 无线充电 | DTBO 有 `oplus,nu1669@36`（无线充 RX 芯片）+ wls 参数；kieled/byron **都没有驱动** | 需新写 NU1669/I2C 驱动 + 充电策略（OP15 双 SMB1501 无线/有线），对齐 Android 的 wls 参数 | P3 | 高难度、私有协议；不承诺年前 |
 | SuperVOOC 快充 | OP15：SMB1501×2 + CPS4061；无现成驱动 | 先标准充电（battery-uefi 已够）；快充后置 | P3 | 私有协议 |
@@ -43,7 +43,7 @@
 
 ## 2. 阶段与截止（过年前 ~5 周）
 - **第 1 周（P0）**：24B119 IPSW → 用户态 inj26/root26；固件 + `/fw/sensors` 打包；`phone_first→phone_look→phone_metal` 上机，目标**桌面 + 触摸 + 显示 + GPU + 音频**；解锁 + root（备份原厂 init_boot）。
-- **第 2 周（P1）**：传感器（07）、自动亮度、按键/魔方键、灵动岛“用时显示”；Wi-Fi（0005/0017）和基带（0008/0016）两条线并行开工。
+- **第 2 周（P1）**：传感器（07）、自动亮度、按键/魔方键、灵动岛“用时显示”；**验证 kieled 现有 Wi-Fi 栈（wifi=1/pcie=6 + 固件 + wifid）**与基带（byron 0008/0016）两条线并行。
 - **第 3 周（P1/P2）**：Wi-Fi 连网；基带数据/SMS；开始相机；K90 式持久化/GPT 工具适配 OP15（先恢复演练）。
 - **第 4 周（P2）**：相机预览/拍照；双系统最小版（闲置 boot 槽）；AOD 1Hz；红外。
 - **第 5 周**：日用打磨（功耗实测、音量/亮度、热、稳定性）、回锁演练、发版。
