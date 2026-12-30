@@ -23,6 +23,8 @@
 - `tcs3760` Proximity（oplus，Wakeup）+ Wise_RGB + High_pwm RGB/CCT
 - `OPLUS Fusion Light Sensor Next Gen`（type = android.sensor.light）← **Android 侧实际用于自动亮度的“光感”是 OPLUS 融合光感**，不是裸 tcs3760 ALS
 - `tcs3449` 后置 RGB / Flicker / Ambient Light / Spectral（后置光感，供相机/闪烁）
+- **霍尔：ROHM BU52053NVX**，不在 sensorservice 的标准列表里；在 `/vendor/etc/sensors/config/kaanapali_bu52053nvx_0.json`（owner `sns_bu52053nvx`、`.hall`、I2C `bus_instance=4`、`dri_irq_num=65`、`vddio_rail=L1B_E0`、`is_dri=1`），**走 SSC 传感器 DSP**。典型用途：**磁吸/翻盖保护套检测（智能皮套：合盖灭屏/开盖亮屏）**。
+- 注意：设备树里名 `gpio-hall-sensor` 的节点（`soc:gpio-hall-sensor`）下**只有魔方键**（oplus-magic-buttom，GPIO97），与 BU52053NVX 霍尔是两回事；此前说“没有独立霍尔”是错的，以本条为准。
 - `pedometer` 计步、`pick_up_motion` 抬手、`flight_scene`
 - 另有 AOSP Corrected Gyroscope / Gyro Bias 等软件合成传感器
 **影响**：kieled 只验证了 7 个 SSC 传感器（lsm6dsv、ak0991x、tcs3760、计步、拾起）。自动亮度若要“像原厂”，要么用 tcs3760 裸 ALS 自己融合，要么把 OPLUS Fusion Light 的注册表/算法对上；注册表 JSON 在 `/mnt/vendor/persist/sensors/registry/registry/`，当前 **Permission denied**（需 root）。
