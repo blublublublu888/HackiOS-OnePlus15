@@ -1,0 +1,25 @@
+【招人/合作】把原生 iOS 装进一加15（PLK110 / 骁龙8 Elite Gen5 / SM8850），冲刺日用 + 双系统
+
+一加15 现在能跑到什么程度（说真话）：
+- 上游 kieled 已在一加15 真机跑通 Darwin 27.2（24B119）：120Hz 显示、触摸、背光、CPU/DDR/热控、UFS 只读、蓝牙、ADSP + 7 个传感器、双扬、麦克风、Adreno 840v2 GPU/Metal。
+- 我们这轮把板级包、kieled 内核（17.6MB，含 SM8850 驱动）、loader、Mu-Silicium UEFI（补上 HakiOS payload 拷贝 + XnuLoader）、v4 boot 打包全补齐了，RAM-only 首探 boot.img 已出（还没上机）。
+- 还没做：Wi-Fi 上层、基带、相机、持久双系统/APFS 数据卷。手机还没解锁。
+- 不画饼：App Store/FairPlay 不做（走 TrollStore）；VoLTE 后置；一切以真机日志为准。
+
+对标 Redmi K90 v0.3.8（iOS 26 日用：Wi-Fi、5G/VoNR 通话短信、Touch ID、相机、双系统 APFS 持久化、开机菜单）。
+
+找人（任选一坑）：
+1) 内核/驱动：把 byron（小米17 Max，同 SM8850）的 Wi-Fi7（WCN786x Peach）、基带（IPA v5.5/mpss/pdp/CommCenter）、相机（Titan 1080）补丁移植到 kieled 的 port/infiniti-sm8850，配一加15 固件。
+2) iOS 用户态：dyld/inj26/root26、TrollStore、27.2 24B119 用户态。
+3) UEFI/bootloader：HakiOS loader、闲置 boot 槽、开机菜单/切槽。
+4) 双系统/镜像：GPT 划 darwin/darwin_var/darwin_nvram、f2fs 在线缩容、APFS、恢复原厂 + 回锁演练。
+5) 测试：有一加15、愿意解锁（先 RAM-only 零写入）、会抓日志。
+6) 资源：iPhone12,1 的 27.2 24B119 IPSW；解锁后 root 抓 /mnt/vendor/persist 传感器注册表。
+
+仓库：https://github.com/blublublublu888/HackiOS-OnePlus15 （issue/PR 认领）
+上游：kieled/hakios-xnu-kernel-infiniti、kieled/hakios-device-infiniti、DannerTomas/HackiOS-byron
+参考：iola1999/hackios-redmi-k90-annibale
+
+先读：HANDOFF.md、AI-COMMS/TALK.md、docs/op15-k90-gap-and-daily-plan.txt、docs/op15-retreat-relock-checklist.txt
+底线：第一阶段只 fastboot boot、不写分区；永不碰 xbl/abl/tz/hyp/keymaster/uefi/modem/modemst；回锁前恢复原厂并验证。
+联系：____（QQ 群 / 微信 / 邮箱，发帖时填）

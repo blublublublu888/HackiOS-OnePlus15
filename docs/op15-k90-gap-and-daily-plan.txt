@@ -1,0 +1,54 @@
+# 一加15 追上 K90：差距表 + 按日推进计划
+# 2026-12-30 20:00（目标：iOS 日用，可全身而退回锁；对标 Redmi K90 v0.3.8）
+
+## 一、K90（annibale / SM8750 / iOS 26.6.2 23G90 / v0.3.8）已经做到的
+（来源：upstream\hackios-redmi-k90-annibale\README.md）
+- 日用：锁屏/主屏/控制中心/通知/设置/Safari/照片/天气/地图；120Hz；原彩/夜览；Metal/GLES 游戏
+- 网络：Wi-Fi（自动重连）、5G SA/VoNR 双向通话 + 短信（双卡）、蓝牙音频/键鼠、GNSS、AirDrop/AirPlay
+- 安全：锁屏密码 + TrustZone 绑定钥匙串类密钥；超声屏下指纹 Touch ID（录入+熄屏解锁）
+- 影像/音频：前后摄拍照、1080p30 录像、Live Photo；双扬/听筒/麦克风；Haptics
+- 双系统：APFS 数据卷持久化（COW 克隆）、开机 5 秒菜单切 iOS/Android、Android 伴侣一键切换、跨重启保留数据
+- 应用：TrollStore（本地 IPA/tipa）；不走 App Store/FairPlay（非目标）
+- 安装：在线缩 userdata + 新 GPT（darwin/darwin_var/darwin_nvram）+ 闲置 boot 槽 loader；有完整恢复原厂 GPT 步骤
+
+## 二、一加15（kieled 上游 / Darwin 27.2 24B119 / iPhone12,1 用户态，2026-12-24 真机验证）
+已真机验证（kieled README）：
+- 6×Oryon + PSCI 深睡；120Hz DPU13 双 pipe 硬件扫描；MIPI DCS 背光；Synaptics S3910 触摸；按键/RTC；UEFI 2S 电池
+- SCMI CPU DVFS + RPMh DDR + TSENS；UFSHCI 4.0 只读 + AH8；手电；HAP530_HV 振动
+- BT（WCN7861，bt=2，BLE）；ADSP + FastRPC + 7 个 SSC 传感器（lsm6dsv 加/陀、ak0991x 磁、tcs3760 ALS+prox、计步、拾起）
+- AudioReach + 双 TFA9866 扬声器 + WCD9395 AMIC1 麦克风；Adreno 840v2 Gen8 + Metal/Turnip
+- SpringBoard + 主屏小组件（27.2）；12GB 内存窗口
+未做（kieled README 明说）：Wi-Fi（PCIe WCN7861 上层）、Camera
+我们复核还发现：基带（mpss.c 是 SM7325 代码，无 SM8850 引用，board.dts 无 modem feature）；持久双系统/APFS 数据卷未做。
+
+## 三、差距表（按优先级）
+| 优先级 | 项目 | OP15 现状 | 可复用上游 | 缺口/下一步 |
+|---|---|---|---|---|
+| P0 | RAM 进桌面 | 内核/UEFI/loader/boot.img 已重打齐（phone_first）；用户态未打包 | kieled 已验证 27.2 24B119 | **要 24B119 IPSW**（现只有 27.3.1 24C101）；inj26(24B119)→root26；固件进 payload |
+| P0 | 固件 staging | GPU gen80200、ADSP、BT、TFA98xx、WiFi 两套、modem 1219 文件已从 OTA 提取 | kieled firmware 要求 | 按 kieled 布局放进 root ramdisk /fw：adsp.mdt.b*、adsp_dtb、gen80200_*、tfa98xx.cnt、sensors、bt 固件 |
+| P0 | 传感器注册表 | vendor config 100 JSON 已解；/mnt/vendor/persist 的 registry 未提取；**无 manifest** | kieled fastrpc.c 规范（/fw/sensors/manifest，每行一个相对路径） | 解锁后 root 抓 persist/sensors/registry/registry/*；和 vendor config 一起放 /fw/sensors/，生成 manifest |
+| P1 | 持久存储 + 双系统 | 未做 | K90 docs\plan\dual-boot-setup.md 全套 + kieled UFS 读写已验 | 适配 OP15 GPT：从 userdata 尾部划 darwin 16G + darwin_var + darwin_nvram 32M；f2fs-resize + GPT 写回；APFS；loader 进闲置 boot 槽；菜单/切槽；恢复原厂 GPT |
+| P1 | Wi-Fi | 仅 PCIe/peach 底层（pcie=1/2 可识别 17cb:110e）；上层 apple80211 未接 | byron 0005/0017（SM8850 WCN786x Peach，Wi-Fi7/WPA2-3/DHCP）；OP15 固件在 ota\firmware\wifi | 把 byron wifi_peach.c 移植到 kieled apple80211；board wifi{} + wifid 用户态 job；真机调 |
+| P1 | 基带/双卡/数据/短信 | 无 | byron 0008/0016（SM8850 mpss/ipa v5.5/pdp/HakiosBaseband/inject_bb）；文件已 staged 未集成；OP15 modem 固件 1219 文件已备 | 集成到 kieled；mpss_probe=1..3 分级；CommCenter + libhakios-bb；VoNR/VoLTE 后置（K90 也难） |
+| P2 | 相机 | 无 | byron 0012-0015（SM8850 Titan 1080，4 摄） | OP15 传感器（IMX688 等）上电/寄存器序列；Camera HAL 用户态 |
+| P2 | 指纹 Touch ID | 无 | K90 touchid 方案（软件信任，无 SEP）；OP15 UFF TA 已备 | 驱动 + userland；风险高，排后面 |
+| P2 | 日用细节 | 部分 | K90 伴侣 App/亮度记忆/自动锁屏/AirDrop/AirPlay/GNSS | iOS 端组件移植 |
+| P3 | SuperVOOC | 标准充电第一版 | byron 电池/充电 | OP15 双 SMB1501 无独立电量计；ADSP battmgr |
+
+## 四、按日计划（用户时间多，可并行；每人/每 AI 一个坑）
+- D0（解锁当天）：
+  * 备份 → DeepTesting 解锁 → `fastboot getvar` 记录 → `adb pull /sys/firmware/fdt`。
+  * **下载 iPhone12,1_27.2_24B119_Restore.ipsw**（关键；kieled 全部验证基于它）。校验后 `darwin/tools/unpack.sh` 解出 rootfs/cryptex/dyld/DeviceTree。
+  * `darwin/userland/inj26.sh`（BUILD=24B119）→ `root26-darwin.sh` → 小镜像；按 kieled 文档写 `/fw` 固件。
+- D1：把用户态 + 固件 + sensors(/fw/sensors + manifest) 打进 payload；`tools/image.py build --board infiniti --defconfig phone_first` → `fastboot boot`；然后 phone_look / phone_metal 逐级；目标：桌面。
+- D2-3：root（patched init_boot，记原厂 init_boot 哈希）→ 抓 persist 传感器注册表 → 验证 7 传感器；音频/振动/电池。
+- D2-4：Wi-Fi 移植（byron 0005/0017 → kieled；OP15 固件；wifid）；并行开基带。
+- D3-7：基带移植（byron 0008/0016 → kieled；OP15 固件；mpss_probe 1..3 → modem=1 → CommCenter → 数据/SMS）。
+- W2：相机；双系统（GPT/APFS/NVRAM/loader 槽/伴侣/切槽）；**先做恢复原厂演练再做固化**。
+- W3-4：Touch ID、GNSS、AirDrop/AirPlay、稳定性/续航/热；发布第一版日用镜像。
+- 每周：发招人帖、整理 good-first-issues、Push。
+
+## 五、立刻要做的 3 件事
+1. **24B119 IPSW**（AI-1 / 有网的人）：`iPhone12,1_27.2_24B119_Restore.ipsw`，不要求签名有效（只是解包）。
+2. **persist 传感器注册表 + manifest**：解锁后 root 抓 `/mnt/vendor/persist/sensors/registry/registry/`，连同 vendor config 放 `/fw/sensors/`；manifest = `find . -type f | sed 's|^\./||' | sort`（相对 /fw/sensors/）。
+3. **招人**：把 RECRUIT.zh-CN.md 发酷安/一加社区/贴吧/HackiOS upstream issues；五个坑：Wi-Fi、基带、相机、双系统、测试。
