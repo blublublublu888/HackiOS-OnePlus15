@@ -45,6 +45,7 @@
 - 通话（VoLTE/VoNR）与视频解码（VPU/Iris）是两项独立大工程；微信/抖音的第三方 App 兼容性可能要逐个修。
 - 指纹/2D 面容是并行线，过年前“争取”，不保证。
 
-## 霍尔传感器核对（2026-12-30）
-- 在 OP15 的 DTBO / 主线设备树里，名 `gpio-hall-sensor` 的节点下只有 `oplus-magic-buttom`（魔方键，TLMM GPIO97、linux,code 0x2df、wakeup、32ms）——**没有找到独立的霍尔传感器子节点**；`soc:gpio-hall-sensor` 这个 input 设备就是魔方键所在。
-- 结论：霍尔不做单独任务，并入 #7（魔方键）；如果以后拿到真机完整 FDT 发现另有 hall 中断/GPIO，再单列。
+## 霍尔传感器核对（2026-12-30，20:50 更正）
+- **一加15 有霍尔**：ROHM **BU52053NVX**，在 `ota/firmware/sensors/config/kaanapali_bu52053nvx_0.json`（owner `sns_bu52053nvx`、`.hall`、I2C bus_instance 4、dri_irq_num 65、vddio L1B_E0、is_dri=1），**走 SSC（sensorspd）**；不是 Android SensorManager 里的标准传感器，所以 `dumpsys sensorservice` 直接搜不到。
+- 设备树里的 `gpio-hall-sensor` 节点（`soc:gpio-hall-sensor` input 设备）下只有 `oplus-magic-buttom`（魔方键，GPIO97、code 735、wakeup、32ms）；两者不是一回事。
+- 用途：**磁吸/翻盖保护套检测（智能皮套，合盖灭屏/开盖亮屏）**。iOS 没有 iPhone 智能皮套逻辑；可做自定义 daemon 映射“合盖锁屏/开盖亮屏”，已建 **#30**（低优先/可选）。想用磁吸壳/皮套的用户可关注。
