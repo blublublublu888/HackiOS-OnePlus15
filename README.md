@@ -10,6 +10,8 @@ explicitly choose the dual-boot carve (step 4, requires root, fully reversible).
 > (Xiaomi 17 Max, same SM8850, Wi-Fi 7 / BT / 5G / cameras / sensors proven) and
 > [infiniti-darwin] (OnePlus 15, Home Screen v160 proven).
 
+> **[招募 / Contributing]** 过年前冲刺日用：认领任务见 [Issues](https://github.com/blublublublu888/HackiOS-OnePlus15/issues)（WiFi / 基带 / 相机 / 用户态 / 双系统 / 测试）与 [RECRUIT.zh-CN.md](RECRUIT.zh-CN.md)。
+
 ## Why this might be the easiest HackiOS port yet
 
 | Shared with Xiaomi 17 Max (byron) | Value |
