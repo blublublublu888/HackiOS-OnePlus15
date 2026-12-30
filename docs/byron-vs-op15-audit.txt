@@ -1,0 +1,127 @@
+# byron ↔ 一加15 硬件差异审计（搬移植代码前的强制核对）— 2026-12-30 11:00
+
+## 核心结论：同 SoC，但**每块板子的外设接线必须逐一核对**，不能照抄
+
+byron 的 soc.dtsi 全部值来自小米17 Max 真机 FDT（byron_live.dts 2026-12-14）。
+下面的表是两台机器逐项对比，✅=一致可直用，⚠️=不同必须改，❓=一加15 侧需要真机确认。
+
+## SoC 级（小米/一加共用，全部一致 ✅）
+
+| 项 | byron | 一加15（我们/一加15 FDT） | 判定 |
+|---|---|---|---|
+| GIC dist/redist/size/stride | 0x17000000/0x17080000/0x200000/0x40000 | 同 | ✅ |
+| IPCC | 0x1106000 | 同 | ✅ |
+| SMEM | 0x81d00000 / 2MB | 同 | ✅ |
+| cmd-db | 0x81c60000 | 同 | ✅ |
+| RSC drv-2 | 0x18920000, tcs-offset 0xd00 | 同 | ✅ |
+| UFS | 0x1d84000 | 同 | ✅ |
+| SMMU apps | 0x15000000 | 同 | ✅ |
+| AOSS | 0xc300000 | 同 | ✅ |
+| TLMM | **0x0f100000**（0x0f0xxxxx 挂总线!） | infiniti-darwin 同 0xf100000 | ✅ + 记住陷阱 |
+| TSENS ×7 | 0xc229000-0xc22f000 | 同 | ✅ |
+| GPU 块 | gpu 0x3d00000, gmu **0x3d37000**, gpucc 0x3d90000, cx-misc 0x3d9e000, rscc 0x3d50000, smmu 0x3da0000, pdc 0x3d61000, qfprom 0x221c8000 | 我们 infiniti_gpu.c 用 0x3d00000 基址 ✓ | ✅（GMU 0x3d37000 是独立基址不是 0x3d68000!）|
+| CPU | 8 核 Oryon, MPIDR 0x000-0x500 + **0x10000/0x10100 prime** | 同（v40 证）| ✅ |
+
+## SCMI（CPU 调频）——发现细节差异 ⚠️
+
+| 项 | byron | 我们 | 判定 |
+|---|---|---|---|
+| shmem | **0x81f08100**（pdp_scmi/pdp_tx 区）| 0x81f08000 | ⚠️ **byron 用 +0x100 偏移（第二个 section）** |
+| mailbox | 0x19980000 | 0x19980000 | ✅ |
+| doorbell | **0x104**（ch0 TX）| 我们写 0x100 | ⚠️ **要改** |
+| mainline FDT | sram@81f08000 有两个 section: 0x0 和 0x100 | — | mainline 印证 byron: TX 用 @100 |
+
+**行动**: infiniti_cpu.c 的 SCMI 交互需按 byron 配方核对（shmem 选 pdp_tx @0x81f08100，doorbell 0x104）。
+
+## ADSP 内存 ⚠️ 大差异！
+
+| 项 | byron（小米17 Max） | 一加15（我们的 OTA mdt 实测） | 判定 |
+|---|---|---|---|
+| adsp_dtb | PAS 0x24 @ **0xa1380000** 512KB | **0x0a138000** | ✅ 同一地址（两种写法同值）|
+| adsp 固件区 | **0xa1400000, 85.5MB (0x5580000)** | **0x9F300000, 80MB (0x5000000)** | ⚠️ **不同！** 小米把 ADSP 放 0xa14，一加15 放 0x9f3（adspslpi_region 尺寸也不同）|
+| PAS 镜像号 | adsp_dtb=0x24, adsp=1 | 同（soc.dtsi 印证）| ✅ |
+
+**行动**: byron 的 adsp patch 里凡是硬编码 0xa1400000/0x5580000 的地方，搬到一加15 必须换回 0x9F300000/0x05000000（我们已从一加15 自己的 adsp.mdt phdr 实测）。**我们的 infiniti_adsp.c/infiniti_modem.c 已经是一加15 值，别被 byron 的数字带偏。**
+
+## 板级外设（两厂商各自接线，几乎全不同 ⚠️）
+
+### 触摸（同为 Synaptics TCM 但参数不同）
+| 项 | byron | 一加15 |
+|---|---|---|
+| 芯片 | S3910**P** | S3910 |
+| 分辨率 | 1200×2608 | **1272×2772** |
+| reset | GPIO 66 | **GPIO 159** |
+| IRQ | 158 | **158** ✅ 同 |
+| AVDD | GPIO 117 | 一加15: enable2v8 = GPIO 71(? 实测0x47:09) |
+| 供电 | L4I_E0 | 需真机确认 |
+| SPI 流 | streams 0x536/0x523, gpii 1 | 需从一加15 FDT 核对 |
+
+### 蓝牙 ⚠️ 全套不同
+| 项 | byron | 一加15 |
+|---|---|---|
+| UART | qup3_se18 @0x1994000, wrapper 0x19c0000 | 一加15 FDT: hsuart5 = qup_uart@a84000 (wrap1), hsuart3 = 0x1a84000 (wrap4) |
+| BT enable | PMH0104 GPIO5 (ppid 0x98c) | 一加15: pmh0104 pinctrl bt_en **GPIO5 相同!**（设备树印证）|
+| sw-ctrl | TLMM 18 | 一加15: qcom,bt-sw-ctrl GPIO 18 ✅ 相同 |
+| 固件 | brhbtfw20.tlv / brhbtnv20.bin | 一加15 的 bt 固件名要从 OTA 查（btfm 系列）|
+| UART GPIO | 24-27 | 需核对（一加15 的 BT 引脚在 se18 相关 pinctrl）|
+
+### 扬声器
+| 项 | byron | 一加15 |
+|---|---|---|
+| 功放 | 双 NXP **TFA9866** @0x34/0x35 i2c13@1980000, reset GPIO10, IRQ GPIO11 | TFA98xx @0x34/0x35 **i2c bus 0**（真机实测 0-0034/0-0035），reset GPIO 2 |
+| mic | WCD939x reset GPIO 161 | WCD939x, reset 一加15 侧 = **161 相同?**（我们之前 mic codec-reset=161 已记）|
+
+**行动**: byron 0010 的 TFA9866 驱动结构可抄，**I2C 总线号（i2c13→i2c0）、reset GPIO（10→2）必须换**。
+
+### WiFi（同芯片不同接线）⚠️
+| 项 | byron | 一加15 |
+|---|---|---|
+| PCIe 控制器 | PCIe0（同 SoC 位置）| PCIe0 同 |
+| GPIO | enable 16, sw-ctrl 18/19, SOL 204/205 | 一加15 FDT: wlan-en/sw-ctrl GPIO 需从 cnss-peach 节点核对 |
+| 固件 | ath12k 桥 + bring-your-own | 一加15 OTA 有 wlan 固件（peach/ + amss20.bin + tmel_peach_20.elf — infiniti-darwin STATUS 3933 行印证同款）|
+
+**行动**: 0005 patch 的 pcie_qcom.c GPIO/时序参数按一加15 设备树改；固件用一加15 OTA 自己的（已提取）。
+
+### 按键/RTC/震动
+| 项 | byron | 一加15 |
+|---|---|---|
+| 音量上 | TLMM 101 | 一加15: 需查（大概率不同）|
+| RTC | PMK8850 ppid 0x061 | 一加15 board.dts 同 0x061 ✅ |
+| 震动 | PMIH010x bus1 cfg 0x7f0, vmax 2150mV | 一加15: pmih010x-swr-haptics（SoundWire 版!）⚠️ byron 是 SPMI 版，**代码不能直抄** |
+
+### 充电/电量计 ❗ 完全不同
+| 项 | byron | 一加15 |
+|---|---|---|
+| 电量计 | TI BQ27Z561 @0x55 | **无独立电量计**（battmgr 走 ADSP）|
+| 充电 | SC8585 @0x6e | **SMB1501×2 @0x68/0x69 + CPS4061@30**（SuperVOOC 私有）|
+
+**行动**: byron 0009 的 BQ27Z561 代码对一加15 **无用**；电池/充电走我们的 battmgr 路线（infiniti_adsp.c 已有，MCA 排除已修）。一加15 的 SuperVOOC 快充协议是 OPLUS 私有，第一版只做标准 5V 充电显示，快充后置。
+
+### UEFI 布局 ⚠️
+| 项 | byron | 一加15 |
+|---|---|---|
+| FD 位置 | 0xA7100000（避开小米 XBL 0xC6800000）| 需按一加15 内存保留图选（infiniti-darwin 用 payload @0xF0000000）|
+| boot header | **v0**（v4 会挂 ABL/USB!）| 一加15: v73 教训是 bootargs 337B；header 版本真机试 |
+| BootShim→payload | 0xF0000000 | 同 |
+
+## 修正清单（搬代码前必须做）
+
+1. ✅ SoC 级地址全部一致——hakios_soc.c 不动
+2. ⚠️ SCMI: shmem 用 0x81f08100 + doorbell 0x104（改 infiniti_cpu.c 交互常量，不是 SHMEM 基址宏）
+3. ⚠️ ADSP: 保持一加15 自己的 0x9F300000/0x05000000，搬 byron adsp 代码时替换其 0xa14* 值
+4. ⚠️ 触摸: 复用 synaptics_s3910.c（真机证），面板参数换 1272×2772/reset 159
+5. ⚠️ WiFi: wifi_peach.c + pcie_qcom.c，GPIO 按 cnss-peach@b0000000 节点改，固件用一加15 OTA 的 peach/tmel_elf
+6. ⚠️ BT: byron 0006 结构抄，UART 换一加15 的 SE + 固件名换一加15 OTA 的
+7. ⚠️ 扬声器: TFA9866 驱动抄，i2c13→i2c0、reset 10→2、加 odm 的 tfa98xx.cnt 校准（从一加15 OTA vendor 提取）
+8. ❌ 电池/充电: 不搬 byron 的，走 battmgr
+9. ❌ 震动: 不搬 SPMI 版，走 SoundWire swr_haptics
+10. ⚠️ GPU: byron 0009 的 DCVS/thermal 逻辑抄，档位表我们已 A840 化（对照 byron 0009 的 160-902MHz 范围一致 ✓）
+
+## byron 的工程流程值得抄的纪律
+
+- "every value checked against live FDT"——每个值都对照真机 dump 核过
+- device-dump/ 存原始 FDT + 面板参数（gitignore，不上传）
+- 每阶段一个 patch + progress 文档记录实测数据（5.1s ADSP boot、43 BSS、0 drops…）
+- boot-args 逐特性开关，炸哪关哪（wifi=0 bt=0 cam=0 默认全关，手动逐个开）
+
+**我们照做**: 上机第一件事抓一加15 live FDT 存档（`/sys/firmware/fdt`），逐值核对后才能开外设。

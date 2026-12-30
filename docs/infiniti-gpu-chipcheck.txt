@@ -1,0 +1,113 @@
+# GPU 芯片匹配检查 — Adreno 840v2 参照盘点 — 2026-12-30 08:35
+
+## 核心结论：GPU 有两个"同芯片"参照，都要用
+
+一加15 GPU = **Adreno 840v2, chipid 0x44050a01, gen8_2_1, gen80200 固件**
+
+| 参照 | 芯片 | 血缘 | 状态 |
+|---|---|---|---|
+| **iceland (一加 Pad 3 Pro, OPD2513)** | **Adreno 840, gen8_2_1, gmu_chipid 0x08020100, gen80200_gmu.bin** | **同芯片同 SoC 家族 (SM8850P kaanapali)** | 真机跑过（macOS 27.3 NativeMetal） |
+| infiniti-darwin (一加15 本机) | Adreno 840v2 0x44050a01 | 同一台机器 | 真机证 Spotlight Metal (v160) |
+| infiniti_gpu.c (现用) | **Adreno 830 0x44050001 (小米15/SM8750)** | 近亲但差一代 | 未上机 |
+
+## 我们已有的 GPU 资产状态
+
+### 1. 用户态 (Turnip/Metal) — ✅ 已含 A840 完整支持
+刚验证 libvulkan_freedreno_g2.dylib (K90 同步版, Mesa 26.2.5):
+- 设备表实锤: chipid **0x44050a01 = "Adreno (TM) 840"** 完整条目 (entry @0xf44cd8)
+- 连 variant 0x44050a31 也在
+- A830 (0x44050001)、829、FDA32、FD750 全都在同一张表——freedreno gen8 后端统一
+- **用户态 GPU 不需要改**
+
+### 2. 内核态 infiniti_gpu.c — ⚠️ 6 处 A830 值要换成 A840
+
+| 项 | 现值 (A830) | 应为 (A840) | 依据 |
+|---|---|---|---|
+| GMU gmu_chipid (L1054) | 0x8000100 | **0x08020100** | iceland IcelandGmu.h IGM_GMU_CHIPID |
+| UBWC 版本 (L2218) | UBWC 5.0, HBB 16, hbb 3 | **UBWC 6.0, HBB 16** | iceland IcelandA840HwInit.h 注释 |
+| HWCG 注释假设 (L2251) | Adreno 830 | A840 | 同族但有寄存器差 |
+| speedbin 表 (L1431) | 0x44050001 的 190/221 | 0x44050a01 自己的表 | a8xx_catalog a840 行 |
+| bus clock manager 表 (L1547) | 0x44050001 的 BCM | A840 的 (iceland HFI 表) | iceland IcelandHfi (IHF_BWS 12, IHF_BCMS 3) |
+| pwrlevels | NX789J 树的表 | 一加15 自己的 (从 OTA dtb 提取) | iceland IHF_GPU_LEVELS 19 |
+
+### 3. iceland 的可搬运资产（金矿）
+- **IcelandA840HwInit.h** (8.7KB): A840 保护寄存器/nonctxt 寄存器表 (a840_protect_regs)——直接能抄
+- **IcelandGmu.c/h** (13KB): A840 GMU 冷启动 (gen8_2_1, gmu_chipid 0x08020100)
+- **IcelandHfi.c/h** (7.3KB): HFI 启动表 (19 GPU levels / 3 GMU levels / 12 BWS / 3 BCM)——值来自 OPD2513 live.dts
+- **IcelandGpuBoard.h** (20KB): SM8850 GPU 时钟/电源寄存器 (GPUCC 0x3d90000, GXCC 0x3d68000)
+- **IcelandGpuPower.cpp** (92KB): 11 级 staged bring-up + SMMU + DCVS
+- 注意: iceland 代码是 **macOS 27.3 (IOKit/AGXAccelerator) 风格**，我们的是 XNU HackiOS——**寄存器表/序列/常数直接抄，框架代码要改写**
+
+### 4. infiniti-darwin 的路线（真机证）
+- 内核 gen8 驱动 + gen80200 固件（与 OTA 提取的一致: gen80200_gmu.bin/sqe.fw/aqe.fw/zap.mbn 全有）
+- 用户态 Turnip + metal2vulkan (HakiosMetal) — 我们 K90 版相同
+- v160 证: backboardd 合成/WidgetRenderer/iconservicesagent/Spotlight 有 Metal 设备
+- 未证: SpringBoard Metal（要 MPS metallib staging，内存受限）— 这是他们卡住的地方
+
+## GPU 行动清单（BL 解锁后）
+
+1. ~~infiniti_gpu.c 六处 A830→A840 值替换（用 iceland 表）~~ **✅ 已完成 (2026-12-30)**
+2. 固件用一加15 自己的 gen80200（已提取 ✅）— 驱动文件名还是 gen80000_*，真机验证时看是否要换
+3. bootargs: gpu=1 metal=1 metal_m2v=1（Spotlight 先亮）
+4. SpringBoard Metal: 照 infiniti-darwin 的 metallib staging 教训——他们没解决，我们内存也是紧（16GB 机器 RAM boot）
+5. ~~pwrlevels: 从一加15 OTA 的 GPU dtb 行提取~~ **✅ 先用 iceland 的 19 档表 (160..1200MHz)，真机核对后微调**
+
+## 已完成的 A830→A840 改造明细 (infiniti_gpu.c, 2026-12-30)
+
+| 项 | 旧值 (A830) | 新值 (A840) | 行号 |
+|---|---|---|---|
+| 头注释 | 小米15 A830 | 一加15 A840v2 0x44050a01 | L2 |
+| gmu_chipid | 0x8000100 | **0x08020100** | L1054 |
+| speedbin 注释+策略 | A830 bins 0xbe/dd/e8 | A840 19 档说明+真机核对 | L1431-1436 |
+| GPU 档位表 (gpu_speeds) | 12 档 160-900MHz | **16 档 160-902MHz** (iceland 前 15 档+off, HFI gx_votes[16] 上限) | L1413-1420 |
+| 默认档 dadagpu_speed | 9 (734MHz) | 14 (726MHz) | L1424 |
+| GMU 档 (gmu_speeds) | 500/650MHz | **475/700MHz** (iceland IHF_GMU_LEVELS) | L1427 |
+| gpu_bins | 0xbe/dd/e8 (A830) | 空表 (真机读熔丝后填) | L1445-1450 |
+| DDR 带宽表 (ddr_kbps) | 12 档至 18597656 | **12 档至 20796191** (iceland IHF_BWS) | L1544-1546 |
+| ACV perfmode 阈值 | 10687500 | **0xa3140c (10701836)** | L1555 |
+| GMEM_PROTECT | 0x0c000000 | **0x12000000** | L1905 |
+| UBWC RB_CCU | 0x06 | **0x46** (A840 CCU hbb 位) | L2231 |
+| UBWC 注释 | UBWC 5.0 | UBWC 6.0 HBB 16 | L2220-2225 |
+| CHIP_ID 报告 | 0x44050001 | **0x44050a01** | L2646 |
+| HWCG 注释 | Adreno 830 | A840 同款序列 | L2260 |
+
+验证: 花括号 1123/1123 配对 ✓，代码行无 A830 残留值 ✓（仅注释保留对比说明）
+
+## 第三轮推进 (2026-12-30 08:55) — 固件文件名真 BUG 修复 + 档位表来源定案
+
+### 发现并修复: 固件文件名错误（这是会直接引导失败的 BUG）
+- infiniti_gpu.c 原来加载 **gen80000_***（那是 A830/gen8_0_0 的固件！）
+- 一加15 A840v2 = **gen8_2_1** = **gen80200_***（iceland 同款 + infiniti-darwin 真机证 + KGSL 驱动 compatible 表三重印证）
+- 证据链: vendor_dlkm.img 的 KGSL 驱动字符串表里有完整 gen8 家族固件名
+  (gen80000/gen80200/gen80300/gen80600/gen80800/gen80900 六套)，
+  qcom,adreno-gpu-gen8-2-1 对应 gen80200_zap.mbn
+- 已改: gmu.bin/sqe.fw/aqe.fw/zap.mbn 四个文件名全部 gen80000→gen80200 (7 处)
+
+### KGSL 驱动里的 gmu_chipid 实锤
+- vendor_dlkm 里搜到 0x08020100 常量 x2（KGSL 源码里 gen8_2_1 的 gmu chipid 比较值）
+- 与我们写入 GMU_GENERAL_10 的值完全一致 ✓
+
+### GPU 档位表来源定案
+- boot.img 无 DTB（内核自解压形态）；vendor_boot 不存在；DTB 在真机 /proc/device-tree
+- vendor_dlkm 里只有 KGSL 驱动的 DT 属性名字符串（qcom,gpu-pwrlevels 等），无数值
+- **结论: 档位表数值必须从真机 /proc/device-tree 拉**（BL 解锁后第一条 adb 命令之一）:
+  `adb shell su -c "cat /proc/device-tree/soc/qcom,gpu@3d00000/qcom,gpu-pwrlevels-0/*"`
+- 现用的 iceland 19 档表 (160..1200MHz) 是同 SoC 家族参考，真机值可能略有出入
+
+### 固件 staging 就绪
+`E:\ios-port\gpu-work\out\fw-gpu-a840\` (4 文件 274.9KB, 打包进内核小镜像的 fw/ 目录):
+- gen80200_gmu.bin 114231 bytes (sha256 前缀 259C6A9F)
+- gen80200_sqe.fw 123220 (CC4D4162)
+- gen80200_aqe.fw 31940 (E5C3AC2A)
+- gen80200_zap.mbn 12088 (02C9C9C7)
+
+### 顺带清理
+- redwood_adreno.c (POCO X5 Pro A642L, a6xx 时代) → _upstream-reference
+- redwood_cpufreq.c (POCO 的 EPSS 调频) → _upstream-reference
+- 主目录 71 文件
+
+### cpufreq 悬案
+- POCO 的 redwood_cpufreq.c 是 EPSS（寄存器直写）
+- NX789J 的 infiniti_cpu.c 是 SCMI (CPUCP 固件 0x81f08000)
+- SM8850: iceland 用 SCMI（PDP0/PDP1 已在 hakios-cpu-power-infiniti.c 实现）
+- **结论: 一加15 走 SCMI，infiniti_cpu.c 是对的**，EPSS 那套不适用

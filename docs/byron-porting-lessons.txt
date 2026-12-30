@@ -1,0 +1,88 @@
+# byron 移植方法论精读 — 搬到一加15 的作业指导 — 2026-12-30 11:15
+
+## byron 的核心工程纪律（照抄）
+
+1. **板级包 device/hakios/byron/{board.dts, soc.dtsi}** + `tools/boards.py check` 过了才算数
+2. **patches 0001..0019 分阶段**，每阶段一个主题，实测数据写进 progress.md
+3. **boot-args 默认全关**，上机逐个开（炸哪关哪）
+4. **每个值都对照 live FDT**（device-dump/，不上传）
+5. UEFI 用 RELEASE（消除 DwcGetNextEvent 调试打印刷屏）
+6. 三段式 RAM payload（cool / probes / full）分波验证
+
+## 关键技术情报（直接用于一加15）
+
+### SCMI 性能域映射 BUG（0001 patch，必抄）
+- 上游 scmi_perf.c 硬编码 dom_first={0,6}, dom_cnt={6,2}（小核0-5大核6-7）
+- **SM8850 真实拓扑**: xnuloader 启动顺序 = boot core(MPIDR 0x000, Oryon-M) → prime(0x10000/0x10100, Oryon-L) → 其余 Oryon-M(0x100-0x500)
+- 正确映射: cluster = (mpidr>>16)&0xff, core = (mpidr>>8)&0xff
+- **一加15 同样有这个 bug**（同 SoC 同拓扑）→ 必须打 0001
+
+### SM8850 温控阈值（0009 的最终值）
+- STEP_START 82.0°C / STEP_CLEAR 76.0°C / HEAVY 88.0°C（park prime）/ EMERG 94.0°C / CLEAR 86.0°C
+- dom_default_cap = {20, 15}（2.75/2.88 GHz 凉爽 120Hz 上限，scmi_cap0=/scmi_cap1= 可覆盖）
+- TSENS: tsens1@c22a000 12 sensors, tsens3@c22c000 4, tsens5@c22e000 11 GPU+1 DDR
+- PSCI CPU_SUSPEND(0x4) 核心驻留 560/686 µs（scmi_perf=3 才开 psci_idle_enable）
+
+### SM8850 ADSP 双镜像 PAS（0004 配方，地址换一加15 的）
+- adsp_dtb PAS 0x24 @ 0xa1380000 512KB → **一加15 同地址 0x0a138000** ✅
+- adsp PAS 1 @ 0xa1400000 85.5MB → **一加15 是 0x9F300000 80MB** ⚠️ 换
+- smp2p-adsp <443 429> 
+- ADSP 固件 staging: adsp.{mdt,b*} + adsp_dtb.{mdt,b*} 共 38.30 MiB（< xnuloader 63MiB 限制）
+
+### GPU 硬件 Metal（0009/0011 配方）
+- chip_id 0x44050a31（注意: **A840v2 的完整 ID 带 a31 后缀**，zap 认证用）
+- GMU ver 50030027, HFI 18 GPU + 4 GMU OPPs, SQE @0x200000, ZAP PAS 13 @0x9959a000
+- Mesa 26.2.5 → libhakios-air.dylib 13MB arm64e（A8xx CCU/cache barriers, FLUSH_PER_OVERLAP_AND_OVERWRITE, pixlodenable）
+- HakiosMetal.bundle 304KB 加载 libhakios-air.dylib（不是 A6xx-only plugin）
+- 实测: 9461 GPU 提交/5s（180µs 均值），21370 swaps@120Hz，6 分钟 0 crash
+
+### iOS 26.6.2 (23G90) 两个构建修复（必抄进我们的构建）
+1. **root26-darwin.sh**: TOOLCHAIN=llvm 时 ld64.lld 忽略 -static → stage0 变 DYLDLINK → PID1 挂。
+   修复: `--ld-path=$DARWIN_LD`（Theos ld64）出真静态 LC_UNIXTHREAD（stage0/init/child/var_store）
+2. **mkimage26.py**: 23G90 的 libignition 在 RAM 盘根返回 25 时 dyld CacheFinder 回退
+   `/System/Library/Caches/com.apple.dyld/` → 加符号链接
+   `/System/Library/Caches/com.apple.dyld -> /System/Cryptexes/OS/System/Library/Caches/com.apple.dyld`
+
+### 蓝牙配方（0006，引脚换一加15）
+- 7 个 LDO 供电 + bt_en(0x98c=PMH0104 pinctrl) + sw-ctrl(GPIO18) + rf-clock C1A_E0
+- 一加15: bt_en PMH0104 GPIO5 ✅ 同, sw-ctrl GPIO18 ✅ 同, **UART SE 和固件名要从一加15 FDT/OTA 核对**
+- 固件: byron 用 gngbtfw20.{mbn,tlv} + gngbtnv20.*（Ganges 20）→ 一加15 OTA 的 btfm 文件核对
+
+### WiFi 配方（0005，GPIO 换一加15）
+- PCIe0 + WCN7860 (17cb:110e), wlan-en GPIO16, sw-ctrl 18/19, perst GPIO102, 8 rails
+- **一加15**: cnss-peach@b0000000 的 GPIO 要从我们 dtbo 反编译核对（wlan-en/sw-ctrl/dev-sol 待抄）
+- 固件: 一加15 OTA 有 peach/ + amss20.bin + tmel_peach_20.elf（infiniti-darwin STATUS 印证同款）
+
+### 扬声器（0010，地址换）
+- byron: TFA9866 @0x34/0x35 i2c13@1980000, reset 10, irq 11, odm tfa98xx.cnt
+- 一加15: **TFA98xx @0x34/0x35 i2c0**（真机 0-0034/0-0035 证实）, reset GPIO2 — 换总线号和 GPIO
+- 校准文件: 从一加15 OTA 的 vendor/odm 提 tfa98xx.cnt
+
+### 摄像头（0012-0015）
+- byron: S5KHP9 主摄+AK7316 AF / OV50M40 超广角 / OV32D40 前置 / IMX882 长焦
+- 一加15: IMX688 主 / OV32C4C 前后 / S5KJN5 超广 —— **传感器全不同，只抄 Titan 1080 ISP 框架（0012-0014），传感器驱动按一加15 型号写**
+- MiniM2Scaler.cpp / CPHY3 4 摄全通 / ISP 降噪 — 框架可搬
+
+### xnuloader 约束
+- payload 上限 63 MiB（PAYLOAD_MAX_SIZE）
+- USB 3.0 staging 实测 215 MB/s（3.6GiB 17.1s）
+- `oem ramdisk` → `stage` → `oem run` 三段式
+
+## 对我们板级包的立即修正（boards.py check 报错的原因）
+
+**公开 hackios-xnu-kernel 没有 byron 的新 feature 名**（touch-tcm/gpu-gen8/modem-sm8850/mic-wcd939x），
+这些是 byron 的 patch 加的。所以:
+1. 我们的 board.dts 先用**公开内核认识的 feature 名**（touch-goodix/gpu-a660 等占位不行——直接少列 features，只列确认存在的: buttons-pmic/cpufreq-scmi/ddr-rpmh/display-scan/adsp）
+2. 先打 byron 的 0001（MPIDR/SCMI 域映射）+ 0002（build/bluetool）补丁进内核树
+3. 再按 patch 顺序 0003→0019 逐个应用，每个 patch 后 boards.py check + 重编验证
+4. board.dts 的 touch-tcm/gpu 等新 section 在对应 patch 进来后再加回
+
+## 立即行动序列
+
+1. git apply 0001 → check → 编译 ✅ 验证 MPIDR 拓扑修复
+2. git apply 0002/0003（iOS 26.6.2 构建 + 23G90 hooks）
+3. 0004/0005/0006（背光/BT/WiFi 基础）
+4. 0007（arm64e/VM 稳定性）
+5. 0008/0009（蜂窝/GPU DCVS）
+6. 0010-0019（声音/显示/相机/传感器）
+7. 每步: boards.py gen → 重编内核 → 符号检查

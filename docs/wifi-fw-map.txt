@@ -1,0 +1,31 @@
+# WiFi/BT 固件资产地图 — 2026-12-30 11:55
+
+## 一加15 WiFi 芯片判定
+- 设备树: qcom,cnss-peach@b0000000 + qca_cld3_peach_v2.ko（vendor_dlkm 460 模块里的）
+- peach/ 固件 = **WCN7880/7881**（FastConnect 7800 顶配）
+- kiwi/ 固件 = WCN7850/7851（FastConnect 7800 标配）
+- 一加15 标称 FastConnect 7800；**真机 PCI ID 探测（17cb:110e）后定夺用哪套**——两套都 staging 好了
+
+## WiFi 固件 staging（E:\ios-port\gpu-work\ota\firmware\wifi\）
+| 目录 | 芯片 | 核心文件 | 大小 |
+|---|---|---|---|
+| peach/ | WCN7880/81 | amss20.bin 7.3MB + bdwlan.elf 122KB + phy_ucode + regdb + aux_ucode | 9.9MB |
+| kiwi/ | WCN7850/51 | amss.bin 7.3MB + amss20.bin 6.3MB + phy_ucode + regdb | 16.1MB |
+| board/ | 板数据 | bdwlan.elf + regdb.bin（odm/etc/wifi/peach/）| 0.2MB |
+
+ath12k 桥命名映射（byron 配方）: peach_v2/athwlan.bin ← amss20.bin, otp ← ?, board ← bdwlan.elf
+
+## BT 固件状态
+- btfm 模块（btfmcodec/bt_fm_swr/oplus_bsp_dfr_ubt）**不含固件名字符串** → 固件由 userspace HAL 或 TMEL 通道加载
+- byron 用 brhbtfw20.tlv + brhbtnv20.b36（Ganges 20 校准）；一加15 的对应物**待真机日志确认**
+- lpass_bt_swr_dlkm.ko 存在（BT SoundWire 路径，跟设备树 lpass_bt_swr 印证）
+
+## 功放/其他
+- tfa98xx.cnt（6KB 校准）已归档 → firmware/tfa98xx.cnt
+- UFF 指纹 TA 全套（uff_face/uff_gx b00-mdt）已归档 → firmware/fingerprint/
+- 一加15 触摸的 S3910 固件在哪? 待查（vendor_dlkm 里没有, 可能在 persist 或 odm）
+
+## 工具链成果
+- erofs-utils 1.9.4 本地编译成功 → vendor/odm/my_region 全部可解
+- vendor_dlkm (ext4) 460 个 .ko 全量 dump → vendor_dlkm-extract/lib/modules/
+- modem.img (FAT) 全量重解 → modem-full/image/{peach,kiwi,kaanapali}/

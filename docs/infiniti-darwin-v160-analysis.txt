@@ -1,0 +1,98 @@
+# 重大路线确认 — infiniti-darwin v160 已在一加 15 上跑进桌面（2026-12-26）
+
+## 这是决定性的情报
+
+infiniti-darwin 上游 v160（2026-12-26）已经在一加 15 (PLK110) 真机上：
+- ✅ Home 稳定、图标有色、FPS ~61
+- ✅ Search/Spotlight blur/Siri/键盘
+- ✅ Control Center、Settings 无 spinner 打开
+- ✅ Spotlight Metal 证（metal_m2v 默认开，Adreno 840 设备）
+- ⚠️ per-boot variance（每次开机的随机性）仍是最大门槛
+- ⚠️ widgets 白板（已知）
+
+## 一加 15 的现实启动路径（与 NX789J 完全不同！）
+
+NX789J 路径（我们之前抄的）:
+  内核直接驱动 DPU/DSI (0xae00000) → 面板 DCS 命令 → 自管显示
+
+一加 15 路径 (infiniti-darwin 已证):
+  UEFI (Project-Aloha oneplus-plk110 KaanapaliPkg)
+    → DisplayDxe + DisplayCaller 开启（默认配置被注释，屏不亮！）
+    → ClockDxe / UFSDxe / OplusStorageDxe 跳过（会挂）
+    → KingMarkDxe 内嵌 loader → xnuloader
+    → framebuffer 0xfc800000 (cont_splash_region, 43MB)
+    → 内核只 follow 面板扫描 (120Hz)，发布 60Hz UI 时钟
+    → MiniIOMobileFramebuffer 用户态换帧
+
+**关键差异:**
+- 一加 15 的 DPU 地址是 0x9800000 (SM8750 是 0xae00000) — NX789J 的 dada_dpu.c 硬编码地址全部无效
+- DSI 控制器 0x9ac0000/0x9ac3000（SM8750 是 0xae94000）
+- pingpong stride 0x8000（SM8750 是 0x800）
+- 一加 15 不走 NX789J 的面板 DCS 直驱路径 — UEFI 已把屏点着，内核只送帧
+- 面板自刷新 (panel_autorefresh=1) 会让 v47 内核 crash loop — 已被 v48 移除
+
+## 验证过的硬件状态（v160, 2026-12-26）
+
+| 部件 | 状态 |
+|---|---|
+| 显示 | ✅ 60Hz 发布 / 120Hz 面板，Home/Settings/CC/Spotlight |
+| 触摸 | ✅ Synaptics S3910 SPI (irq 158, reset 159, spi@1a80000) |
+| GPU | ✅ Spotlight Metal 证（metal_m2v 默认开）|
+| 电池/充电百分比 | ✅ 报告（非完整充电控制）|
+| 按键 | ✅ action/power/volume/ring |
+| 声音 | ❌ 无（ADSP 未启动）|
+| Wi-Fi | ❌ 无（Peach/WCN7860 未做）|
+| 蓝牙 | ❌ 无（GENI SE18 UART，固件私有）|
+| 摄像头 | ❌ 无（排最后）|
+
+## 官方建议的工作顺序（v160 Known gates）
+
+1. GPU 先（SpringBoard Metal 需要 MPS metallib 内存中性 staging）
+2. 蓝牙（GENI SE18 UART + 自备固件 + 控制器电源序列）
+3. Wi-Fi（Peach/WCN7860）
+4. 120Hz 演示（面板模式切换落地后 165Hz）
+5. 声音（ADSP/ACDB/功放）
+6. 摄像头最后
+
+## 关键地址表（一加 15 权威值，infiniti-darwin soc.dtsi）
+
+| 块 | 地址 |
+|---|---|
+| MDSS 基址 | 0x9800000 |
+| DSI ctrl0 | 0x9ac0000 |
+| intf1 | 0x998f000 |
+| pingpong | 0x9909000 (stride 0x8000!) |
+| scanout pipe (vig0) | 0x98c0000 |
+| ctl0 | 0x9820000 |
+| dispcc | 0x9ba2000 (0xaf00000 原始) |
+| framebuffer | 0xfc800000 (43MB) |
+| GCC | 0x100000 |
+| TLMM | 0xf100000 |
+| SPMI core | 0xc400000 |
+| TSENS ×7 | 0xc229000-0xc22f000 |
+| GPU | 0x3d00000, GMU 0x3d68000, GPUCC 0x3d90000 |
+| UFS | 0x1d84000 |
+| GIC dist/redist | 0x17000000 / 0x17080000 |
+| Touch SPI | 0x1a80000, irq GPIO158, reset GPIO159 |
+
+## NX789J 驱动 vs 一加 15 现实的匹配度
+
+| NX789J 驱动 | 一加15 可用性 | 说明 |
+|---|---|---|
+| dada_dpu.c (DPU/DSI 直驱) | ❌ 地址全错 | 一加15 走 UEFI fb + follow scan，不用这个 |
+| dada_cpu.c → infiniti_cpu.c | ⚠️ 需查 | SCMI 地址已改对（0x81f08000），但 NX789J cpufreq 是 epss 不同？ |
+| redwood_adsp.c → infiniti_adsp.c | ✅ 架构通用 | GLINK/QRTR 通用，地址从 facts 表走 |
+| nx789j_modem.c → infiniti_modem.c | ✅ 架构通用 | modem 协议栈通用，地址从 facts |
+| dada_gpu.c → infiniti_gpu.c | ⚠️ 对照 | infiniti-darwin 有自己的 adreno.c patch |
+| dada_touch.c | ❌ 不同芯片 | 一加15 是 S3910 SPI，infiniti-darwin drivers/touch/synaptics.c 已有 |
+| redwood_audio.c | ✅ 通用 | 用户态 HAL |
+| hakios_dada_wifi.c (mt_wlan) | ❌ 不同方案 | 一加15 是 WCN7860 (Peach)，需要 iceland 的 wlfw |
+| dada_camera.c | ⚠️ 框架通用 | ICP/IFE 地址需 SM8850 化 |
+
+## 下一步修正
+
+1. **dada_dpu.c 不能用** — 一加15 显示走 infiniti-darwin 的 MiniIOMobileFramebuffer patch + UEFI fb，需要打 patch/infiniti-kernel.patch
+2. **触摸用 infiniti-darwin 的 drivers/touch/synaptics.c**（71KB，真机证）不是 dada_touch.c
+3. **Wi-Fi 用 WCN7860 路径**（iceland 已证 wlfw 序列）不是 NX789J 的 mt_wlan
+4. **infiniti_cpu.c 的 cpufreq 模式对照**（SM8850 是 epss 还是别的）
+5. ADSP/modem/audio 保持（架构通用 + facts 表驱动）

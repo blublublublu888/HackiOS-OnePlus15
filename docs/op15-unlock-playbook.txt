@@ -1,0 +1,90 @@
+# 一加15 解 BL 后执行手册（RAM-only → 桌面 → 逐级开外设 → 固化）
+# 前提: 所有构建产物已在 E:\ios-port\gpu-work\out\ (kernel 18.4MB / loader.efi 81KB / UEFI 3MB)
+# 原则: 解锁后第一周不刷机、不写分区，全部 fastboot boot 内存启动；LUN5 (modemst1/2/fsg/fsc) 永不触碰
+
+════════════════════════════════════════════════════
+第 0 步：解 BL 本身（你来做）
+════════════════════════════════════════════════════
+1. 备份全部数据（会清空！照片/微信聊天记录/验证器）
+2. 设置 → 关于手机 → 版本号连点 7 次开开发者 → OEM 解锁 + USB 调试打开
+3. 深度测试 App（一加官方 DeepTesting）申请 → 等审核通过 → 点开始解锁
+4. 验证:
+   adb reboot bootloader
+   fastboot oem device-info     → unlocked: yes / "Device unlocked: true"
+   fastboot getvar current-slot → 记下当前槽位 (a 或 b)
+5. 重启进系统跑通 adb，然后立刻抓真机档案（一次性，非常重要）:
+   adb pull /sys/firmware/fdt op15-live-fdt.dtb        ← 真机设备树存档
+   adb shell su -c "dmesg > dmesg.txt"                  ← 内核日志（触摸/USB/NFC 引脚都在里面）
+   adb shell su -c "ls -la /dev/block/by-name > partitions.txt"
+   adb shell getprop > getprops.txt                     ← 所有属性 (BT soc 名/wifi chip 都在这)
+
+════════════════════════════════════════════════════
+第 1 步：上机第一探（进 UEFI，只验证"能不能跑"）
+════════════════════════════════════════════════════
+fastboot boot E:\ios-port\gpu-work\out\uefi\SILICIUM_UEFI.fd
+
+看什么:
+- 屏幕亮/彩条 = UEFI DisplayDxe 正常（黑屏 = 显示时钟链问题，对照 infiniti-darwin v3 的教训开 DisplayDxe）
+- PC 侧 fastboot 应出现 xnuloader 设备（USB 枚举成功）
+- 失败也安全：RAM-only，长按电源键 10 秒强制重启回 Android
+
+════════════════════════════════════════════════════
+第 2 步：进桌面（iOS 26.6.2 用户态，byron/v160 配方）
+════════════════════════════════════════════════════
+材料（你准备）:
+- iOS 26.6.2 IPSW (23G90) → os.dmg + systemos.dmg + appos.dmg 三件套
+- ldid 签名的 App（TrollStore 路线）
+
+流程:
+1. xnuloader 里挂 root ramdisk → stage 系统 payload → oem run
+2. 内核 boot-args 337 字节内，默认全关外设，只开:
+   launchd_unsecure_cache=1 touchscreen=1 buttons=1 backlight=2(soft) fb_hz=60
+3. 成功判据（照 byron/v160）:
+   - launchd → backboardd → SpringBoard 起来
+   - 解锁屏 → Home 桌面，图标有色，FPS ~60
+   - Settings 打开无 spinner
+4. 失败对症: spinner 循环 = 内存不足看 freeMB；黑屏挂死 = 看日志停在哪一阶段；
+   90% 的问题都发生在 libhakios 门控（byron 0007 的 arm64e/VM 修复必打）
+
+════════════════════════════════════════════════════
+第 3 步：逐级开外设（一次只开一个，炸哪关哪）
+════════════════════════════════════════════════════
+顺序（依赖关系决定）:
+① GPU: dadagpu=4 逐级探针（power→GMU fw→GMU start→3D core）
+   成功标志: "Adreno 840v2 (infiniti): phases 1..4" + phase done 行
+   然后 gpu=1 metal=1 → Spotlight Metal 验证（v160 配方）
+② WiFi: pcie_wifi=4 → PCIe0 枚举 17cb:110e → 固件加载 → 扫描
+   成功标志: 43+ BSS 扫描结果、DHCP 拿到 IP、Safari 能开网页
+   然后连网 → Apple ID 登录（byron 0017 的 coreauthd stand-in 配方）→ App Store
+③ 触摸: touchscreen=1（S3910 驱动已内置，v90 配方已证）
+④ 蓝牙: bt=2 bt_delay=4（byron 配方，一加15 的 UART SE 要从真机 FDT 核对后填 board.dts）
+⑤ ADSP/声音: adsp=1 → 11 步引导 → GPR/AudioReach → TFA98xx(换一加15 总线参数) → 扬声器响
+⑥ 基带: modem=1 → MPSS/RMTFS → QMI → 信号栏 → SMS/数据（VoLTE 后置）
+⑦ 摄像头: cam=1（Titan 1080 框架照 byron 0012-0014，传感器按一加15 型号适配）
+⑧ 传感器/震动/NFC: sensors=1 haptic=1 nfc=1
+
+日志抓取（每一级都是）:
+   xnuloader USB fastboot 读 log / swaplog=1 boot-arg
+   GPU 的 say() 探针 122 处会打 "dgpu: " 行，挂在哪个 phase 日志最后一行就是答案
+
+════════════════════════════════════════════════════
+第 4 步：固化（双系统，照 K90 手册，桌面稳定 ≥1 周后才做）
+════════════════════════════════════════════════════
+前提: Android 有 root（KernelSU/Magisk，解锁后先刷）
+1. f2fs-resize 在线缩 userdata（同一 root 会话内连续完成，中途不重启）
+2. userdata-dual-carve.py 划三分区:
+   darwin 16GB (iOS 系统盘) + darwin_var ~200GB (/private/var) + darwin_nvram 32MB
+   （你的 256GB: 60GB Android 剩余 + 216GB iOS 侧，--var-gib 按需调）
+3. annfs-to-apfs.py --format 建 APFS 数据卷
+4. xnuloader 镜像刷入 boot 闲置槽（当前槽位的对侧）+ set_active
+5. 切换: 开机 5 秒菜单选 iOS/Android；或 Android 里 IBootControl 切槽
+6. Android OTA 注意: 完整包 OTA 会覆盖闲置槽的 loader → 更新后重刷 loader 即可
+7. 回锁: 恢复原厂 GPT + 恢复原厂 boot/dtbo/vbmeta + fastboot flashing lock（回锁前数据全备份）
+
+════════════════════════════════════════════════════
+红线（永远）
+════════════════════════════════════════════════════
+- 不刷 xbl/abl/tz/hyp/keymaster/uefi/modem（除非完全明白）
+- 永不写 LUN5 (modemst1/2/fsg/fsc) = IMEI 和射频校准
+- 每次开新特性前 boards.py check + boot-args 长度 ≤337 字节
+- 每天开始前 git commit，炸了能回

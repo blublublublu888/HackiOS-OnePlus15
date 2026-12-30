@@ -1,0 +1,109 @@
+# 一加 15 设备树硬件完整信息（从 dtbo.img 反编译确认）— 2026-12-30
+
+## 霍尔传感器
+- 节点: `gpio-hall-sensor`
+- 驱动: `gpio-keys`
+- 状态: `okay`（启用）
+- 子节点: `oplus-magic-buttom`（OPLUS 磁吸按键）
+- **GPIO: 0x61 = GPIO 97**（`gpios = <0xffffffff 0x61 0x01>`）
+- linux,code = **0x2df**（KEY_MAGIC_BUTTON，OPLUS 自定义按键码）
+- 有 wakeup 能力（`gpio-key,wakeup`）
+- 防抖: 32ms
+
+## NFC
+- 节点: `nq@28`
+- I2C 地址: **0x28**（reg = <0x28>）
+- compatible: `qcom,sn-nci`（Qualcomm NCI 封装）
+- I2C 时钟频率: 0x61a80 = **400000 Hz**（400kHz）
+- GPIO:
+  - IRQ: **GPIO 75**（0x4b）
+  - VEN: **GPIO 34**（0x22）
+  - CLKREQ: **GPIO 35**（0x23）
+  - VBAT: **GPIO 174**（0xae）
+- eSE: `qcom,sn-szone = "enable"`（安全区域）
+- nvmem: `nfc_bob1_cell`
+- **不是 ST21NFC（K90 的），是 Qualcomm 封装的 NXP NCI**
+
+## 指纹传感器
+- 节点: `fingerprint_dev`
+- compatible: `oplus,fp_spi`（OPLUS 自研 **SPI 接口**）
+- GPIO:
+  - IRQ: **GPIO 99**（0x63）
+  - RESET: **GPIO 82**（0x52）
+- 供电: LDO（power-mode=1）
+- 状态: `okay`
+- **是 OPLUS 自研 SPI 超声波，不是高通 QFS4008**
+
+## 充电泵（充电 IC）
+- **SMB1501 ×2**（双充电泵，I2C 地址 0x68 和 0x69）
+- compatible: `qcom,i2c-pmic`
+- 还有: **CPS4061@30**（第三个充电 IC，可能是辅助/旁路）
+- 总线: I2C（bus-type = "i2c"，reg = <0x104>）
+- **不是 NX789J 的 SC8547D，也不是 K90 的**
+- SuperVOOC = OPLUS 私有协议 + SMB1501 充电泵
+
+## 麦克风
+- AMIC1~5（5 个模拟麦克风通道，mixer 里有）
+- ADC1~4（WCD939x 的 4 个 ADC 输入）
+- VA_AMIC1~5（语音唤醒专用麦克风路径）
+- ADC2 是主通话麦克风
+- HDR 录音: 4 通道同步
+
+## 磁力计校准器
+- 节点: `oplus_magcvr_mkh100a`
+- compatible: `oplus,magcvr_mkh100a`（OPLUS 自研磁力计覆盖检测）
+- **MKH100A** = 磁力计校准芯片型号
+- GPIO: IRQ = **GPIO 98**（0x62，中断类型 0x2002 = 双沿触发）
+- 供电: 1.8V
+- 校准参数:
+  - detect_step = 50
+  - far_threshold = 150
+  - far_noise_threshold = 125
+  - irq_type = 4（电平触发）
+  - **no_need_calibration**（不需要额外校准！）
+- 这不是 ak0991x 磁力计本身——是 OPLUS 加的磁力计覆盖检测（检测磁吸壳是否遮挡磁力计）
+
+## 红外遥控
+- 节点: `consumer_ir_core`
+- compatible: **"oplus,kookong_ir_core"**（Kookong 红外方案）
+- 供电: vdd = 0x30d400 = 3200000 μV = **3.2V**
+- 状态: `okay`
+
+## 面板
+- 主面板: **BOE AD296**（`mdss_dsi_panel_AD296_P_3_A0020_dsc_cmd`）
+- 副面板: **AA601**（`mdss_dsi_panel_AA601_P_7_A0020_dsc_cmd`）
+- 类型: DSC 10-bit command mode
+- DPU: SM8850 DPU（4 层硬件合成）
+- ADFR: 支持（Anti-Flicker Refresh Rate）
+
+## 触控
+- 芯片: **Synaptics S3910**（`synaptics-s3910`）
+- 总线: SPI（10MHz）
+- 触点: 最大 10 指
+- TX/RX: 18×39
+- 面板坐标: 0x3160×0x6c98 = 12640×27800（内部高精度）
+- 显示坐标: 1264×2780
+- 弯屏防误触: curved_screen_V4（V4 版本算法）
+- HBP 变体: `synaptics_tcm_hbp@0`（高亮面板变体）
+
+## Wi-Fi / 蓝牙
+- Wi-Fi: `qcom,cnss-peach@b0000000`（WCN7860 Peach，PCIe）
+- 蓝牙: `wcn786x`（同芯片蓝牙部分）
+- Wi-Fi GPIO: wlan-en, sw-ctrl, host-sol, dev-sol
+- BT GPIO: wl-reset, bt-sw-ctrl
+
+## 卫星通信
+- **确认存在！** `oplus_satellite` + `oplus_rf_cable`
+- GPIO:
+  - satellite_rsmc_en: pmh0110 GPIO 7
+  - satellite_rsmc_nRst: pmh0110 GPIO 8
+  - satellite_boot_mode_sel: pmh0110 GPIO 10
+  - satellite_rst: pmh0110 GPIO 9
+- 一加 15 支持卫星通信（北斗卫星消息？）
+
+## 其他发现
+- `cetc_rsmc` — 中国电科安全模块
+- `st54spi_gpio` — STMicroelectronics ST54 NFC/eSE 备选方案
+- `icc_spi_dev@0` — SIM 卡 ICC 接口（SPI）
+- `oplus,nu1669@36` — 无线充电接收芯片（NU1669）
+- 面板多套配置: AD296/AA601/NT37801/VTDR6130/AC180/AA601（OPLUS 多面板兼容）

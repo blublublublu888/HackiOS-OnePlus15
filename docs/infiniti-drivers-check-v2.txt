@@ -1,0 +1,79 @@
+# 一加15 驱动全面复查报告 v2 — 2026-12-30 08:00
+
+## 这轮发现并修复的问题（考试检查第二轮）
+
+### 修的 BUG
+1. **xiaomi_mca 误判**（infiniti_adsp.c L4851/L5180/L5210）— `dada && 设备≠nx789j` 会把一加15 当小米 MCA 充电格式解析电池应答 → 显式排除 infiniti/plk110 ✅
+2. **ADSP 内存 fallback 尺寸** — 设备树读取失败时用小米 15 的 69.5MB → 一加15 特判 80MB (0x05000000) ✅
+3. **infiniti_cpu.c / infiniti_modem.c 尾部多余空行** — 与上游 diff 发现 ✅
+
+### 结构修正（这轮最大的发现）
+
+**infiniti-darwin 上游 v160 (2026-12-26) 已在一加15 真机跑进桌面！**
+- Home 稳定/图标有色/FPS 61/Settings/Spotlight Metal 全通
+- 我们之前的路线（照抄 NX789J 全部驱动）有一半走不通
+
+**一加15 显示路径与 NX789J 完全不同：**
+- NX789J: 内核 DPU/DSI 直驱面板（dada_dpu.c, MDSS @0xae00000）
+- 一加15: UEFI DisplayDxe 点屏 → framebuffer 0xfc800000 → 内核只送帧
+- SM8850 MDSS @0x9800000, DSI @0x9ac0000, pingpong stride 0x8000（SM8750 是 0x800!）
+- **dada_dpu.c 地址全错，已移出**（显示走 infiniti-darwin 的 kernel patch 路线）
+
+### 驱动去留表（73 保留 / 27 移 _upstream-reference）
+
+| 文件 | 决定 | 原因 |
+|---|---|---|
+| infiniti_adsp/cpu/gpu/modem/qmi/audio/audio_reach/bb_efs/bb_qmux | ✅ 保留 | 架构通用+地址已改 |
+| hakios_soc.c (infiniti facts) | ✅ 保留 | 20 字段已验证 |
+| hakios_ipa_v55/mhi_boot/nx789j_tftp/fairplay/cputop | ✅ 保留 | 协议层通用 |
+| redwood_apfs_check/ufshc/ufs/usb_*/xhci/input/net/lx/guard/sta/rtc/buttons/battery/gps/sensors/nfc/sound/image/sparse/adreno/cpufreq | ✅ 保留 | 通用或已确认兼容 |
+| synaptics_s3910.c | ✅ 新增 | infiniti-darwin 真机验证的触摸驱动 |
+| hakios_dada_dpu.c | ❌ 移出 | MDSS 地址是 SM8750 的，一加15 走 UEFI fb |
+| hakios_dada_wifi.c/wlan.c, redwood_wifi.c/wlfw.c/apple80211.c | ❌ 移出 | NX789J=MTK 芯片, 一加15=WCN7860(Peach) |
+| redwood_bt.c, hakios_dada_btsk.c | ❌ 移出 | GENI SE14 UART 是 NX789J 路径; 一加15 BT 走 LPASS SoundWire |
+| hakios_dada_amp.c (CS35L43) | ❌ 移出 | 小米15 功放; 一加15=WSA884x+TFA98xx |
+| hakios_dada_gauge.c (bq27z561) | ❌ 移出 | 小米15 电量计; 一加15 走 battmgr |
+| redwood_speaker.c (AW88261) | ❌ 移出 | NX789J 功放 |
+| redwood_haptic.c (AW86927) | ❌ 移出 | NX789J 马达; 一加15=pmih010x-swr-haptics |
+| hakios_dada_camera.c + nx789j_spectra/iris ×8 | ❌ 移出 | 小米传感器+CAMCC 0xade0000 是 SM8750 的 |
+| redwood_fingerprint.c/goodix.c | ❌ 移出 | Goodix 光学; 一加15=OPLUS UFF 超声波 SPI |
+| redwood_mic.c/torch.c | ❌ 移出 | NX789J 音频前端; 一加15=WCD939x 新路径 |
+| redwood_rm_fan.c | ❌ 移出 | 红魔风扇，一加15 没有 |
+
+### 真机验证的硬件（adb 实测 + 设备树反编译）
+
+| 部件 | 确认 |
+|---|---|
+| NFC | i2c bus 21 @0x28 (qcom,sn-nci), IRQ 75/VEN 34/CLKREQ 35 — **与 NX789J 引脚完全相同，驱动可直接用** |
+| TFA98xx | i2c bus 0 @0x34/0x35, reset GPIO 2 |
+| 充电 | i2c bus 25: SMB1501 @0x68/0x69 + CPS4061 @0x30 |
+| 触摸 | Synaptics S3910 SPI @0x1a80000, irq GPIO158, reset GPIO159 (真机证) |
+| 摄像头 | 4 颗: IMX688 主摄 + OV32C4C 前置 + S5KJN5 超广角 + 32MP 长焦（需全新驱动） |
+| 指纹 | OPLUS UFF SPI, irq GPIO99, reset GPIO82（需全新驱动） |
+
+### 剩余的真空白（需要新写或等真机）
+
+1. **显示** — 用 infiniti-darwin 的 kernel patch 路线（MiniIOMobileFramebuffer + UEFI fb），不是 NX789J dpu
+2. **Wi-Fi WCN7860** — iceland 的 wlfw 序列可参考，驱动要新写（或用 K90 的 ath12k? 不，WCN7860 是 qcawifi/wlan_firmware 路线）
+3. **蓝牙** — LPASS SoundWire 路线，无现成驱动（GENI 寄存器代码可抄）
+4. **摄像头 CAMSS** — SM8850 CAMCC 地址 + IMX688 传感器驱动（最大工程量）
+5. **指纹 UFF** — OPLUS 私有协议 + QSEE TA（最难，可能要安卓侧 TA 配合）
+6. **NFC SE21 I2C** — bit-bang 引脚号待真机抓（IRQ/VEN/CLKREQ 已同）
+
+### 编译健康度
+
+- 73 个 .c 文件花括号全部配对 ✅
+- 0 处 SM8750 硬编码地址残留 ✅
+- 无重复符号（9 对重名已删 6 对、移 3 对到参考目录）✅
+
+## 双系统结论（K90 手册完全适用）
+
+K90 的 dual-boot-setup.md 流程原样适用于一加15:
+1. Android root 后 f2fs-resize 在线缩 userdata
+2. userdata-dual-carve.py 划 darwin (16GB) + darwin_var (104GB) + darwin_nvram (32MB)
+3. annfs-to-apfs.py 建 APFS 数据卷
+4. xnuloader 刷 boot 闲置槽位（一加15 也是 A/B，getvar current-slot 查）
+5. IBootControl AIDL service call 切槽（事务 9 设置/事务 1 回读校验）
+6. 回锁 = 恢复原厂 GPT + 恢复原厂 boot/dtbo/vbmeta + fastbb flashing lock
+
+区别只有: 一加15 的 xbl/abl 是高通全家桶（K90 也是），super 分区缩容方案相同。
