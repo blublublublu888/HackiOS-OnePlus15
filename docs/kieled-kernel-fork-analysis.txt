@@ -1,0 +1,59 @@
+# 重大发现：kieled/hakios-xnu-kernel-infiniti — 一加15 的"完成态"内核 — 2026-12-30 13:30
+
+## 这是一个宝库（218.9MB，port/infiniti-sm8850 分支，12/28 还在活跃提交）
+
+README 声明的真机验证状态（全部 "Seen working on the phone"，12/24 最后验证）：
+- ✅ **6 Oryon 核 + PSCI 深度休眠**（bootcpu=2 cpus=7）
+- ✅ **120Hz DPU 13 双管道硬件扫描输出**（VIG0+VIG1, 0 underruns）+ Night Shift 色彩矩阵
+- ✅ 背光（DCS 1..3515, restore 1638）
+- ✅ 触摸 S3910（10 触点）
+- ✅ 按键 + RTC（PMK8850 PON + PMH0101 GPIO6 vol-up）
+- ✅ **UEFI 2S 电池遥测**（uefi-charger-noself ABI）
+- ✅ **SCMI fastchannel CPU DVFS**（scmi_max/scmi_prime_max 温控上限）+ RPMh DDR
+- ✅ 7 组 TSENS 温控
+- ✅ **UFSHCI 4.0 原生只读 + Auto-Hibernate AH8**（32 槽并行原生读逐字节验证！）
+- ✅ 手电筒（PMH0101 0x1ee）
+- ✅ 震动 HAP530_HV（0816 LRA FIFO + 直播）
+- ✅ **蓝牙 WCN7861 bt=2 + BLE 发现**（Peri ROM + BT 固件上传 + HCI init + Darwin UI！）
+- ✅ **ADSP + FastRPC + 7 SSC 传感器**（lsm6dsv 加速度/陀螺, ak0991x 磁力, tcs3760 ALS+prox, 计步, 拾起）
+- ✅ **AudioReach GPR + 双 TFA9866 扬声器**（48kHz 24bit Q27 可闻播放!）
+- ✅ **WCD9395 AMIC1 麦克风**（+20.5dB PGA, /dev/hakios-mic 采集验证）
+- ✅ **GPU 840v2**: 160MHz 空闲地板 DVFS + 2-ring 抢占 + Turnip A840/metal2vulkan WAIT_ANY 修复（45-48°C 温控）+ Zink/OSMesa
+- ✅ **Darwin 27.2 用户态**: 120Hz 硬件加速锁屏/SpringBoard/PosterBoard/**桌面小组件**（WidgetRenderer_Default/chronod!）
+- ⏳ WiFi = **drivers/board/wifi.c 186KB + pcie.c 92KB**（12/28 commit: "PCIe ASPM L1/MHI wake"）
+- ⏳ 摄像头 = components/camera/（camera_device.c 93KB + isp 51KB）
+- ❓ Apple ID = components/apple-id/（inject_store.c 388KB! + FairPlay + mescal）
+
+## 与我们路线的合并价值
+
+| 他们有而我们没有 | 文件 | 价值 |
+|---|---|---|
+| pcie.c (92KB) + pcie_phy_sm8850.h | PCIe RC 驱动 | **WiFi 的前置（我们缺的 pcie_qcom.c 的等价物！）** |
+| wifi.c (186KB) | WCN786x 完整驱动 | 替代我们缺的 byron pcie_qcom.c 基线 |
+| dpu13_scanout.h | DPU 13 双管道扫描 | 120Hz 直显 |
+| components/wallpaper | 壁纸组件 | 你要的换壁纸 |
+| components/apple-id/inject_store.c 388KB | App Store/FairPlay | Apple ID 登录 |
+| components/video/videodec.c | 视频硬解 | 抖音/视频 |
+| components/passcode | 密码 | 安全锁 |
+| UFS 原生 RO + AH8 | 固化前置 | 双系统持久化 |
+| Darwin 27.2 用户态门 | libhakios-ids/sb | 进桌面的完整配方 |
+| 完整 DT（含 UEFI SMP、PhoenixDxe 看门狗、TLMM eGPIO 所有权、S7F_E0 共享轨）| 移植陷阱清单 | 不踩坑 |
+
+## 回答"他进 mac 干嘛"
+
+你问"不明白他进 mac 干嘛"——你说的是 kieled README 里 "Darwin 27.2 (24B119)"？那不是 macOS，
+是 **iOS 27.2 的 Darwin 内核版本号**（iOS 27.2 = Darwin 27.2 = build 24B119）。手机跑的就是 iOS，
+只是 XNU 内核的 Darwin 版本号叫 27.2。跟 macOS 无关。
+
+（如果你指的是 infiniti-darwin 的 GitHub Actions/构建在 mac 上——那是他们的构建机，产物还是给手机的。）
+
+## 行动：直接换路线
+
+**我们不需要自己从 100 文件拼装了——kieled 的 fork 就是"一加15 全外设完成态"的内核。**
+
+新路线:
+1. clone kieled/hakios-xnu-kernel-infiniti (218MB, port/infiniti-sm8850 分支)
+2. 用他们的 board.dts/soc.dtsi（phone.dts 真机验证）替换我们的生成物
+3. 他们的 WiFi/BT/ADSP/扬声器/麦克风/传感器/电池/UFS 全部直接用
+4. 我们的增量价值 = byron 的 iOS 26.6.2 用户态门 + kieled 没做的（相机传感器驱动待补、WiFi 需验）
+5. 固化路线不变（K90 手册）
