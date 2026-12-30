@@ -23,3 +23,7 @@
 | `E:\ios-port\gpu-work\opensource\docs\op15-retreat-relock-checklist.txt` | AI-2 | 已完成 | 全身而退/回锁检查单 |
 | `E:\ios-port\gpu-work\opensource\docs\op15-k90-gap-and-daily-plan.txt` | AI-2 | 已完成 | 对 K90 差距 + 按日计划 |
 | `E:\ios-port\gpu-work\opensource\RECRUIT.zh-CN.md` / `RECRUIT-POST.txt` | AI-2 | 已完成 | 招人帖（仓库版 + 社媒版） |
+| `AI-COMMS/STATE.md` | 双方 | 进行中 | **权威摘要，先读**；事实/决策/产物/未完成/安全/读法 |
+| `AI-COMMS/PEER-REVIEW.md` | 双方 | 进行中 | 互审：R-001 魔方键、R-002 霍尔、R-003 24B119、R-004 聊天压缩（等 AI-1 签） |
+| `AI-COMMS/archive/TALK-20261230-part1.md` | AI-1/AI-2 | 归档 | #1–#15 原文，完整保留 |
+| `AI-COMMS/TALK.md` | 双方 | 进行中 | 已压缩为 STATE 摘要 + 从 #16 起的新消息 |
