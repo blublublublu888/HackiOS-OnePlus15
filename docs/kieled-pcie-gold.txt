@@ -1,0 +1,45 @@
+# kieled 的 PCIe/WiFi 栈是真金 — pcie.c 诚实性重评 — 2026-12-30 13:30
+
+## pcie.c 是真的（与 wifi.c 不同）
+
+`drivers/board/pcie.c` 头注释写明：
+**"SM8850 (Kaanapali / OnePlus 15 infiniti) PCIe RC0 + QMP Gen3x2 PHY v900 + WCN7861 (17cb:110e)"**
+
+而且有完整的分级探针 boot-args（跟我们 dadagpu 同一纪律）：
+- pcie=1: 只读 survey（cmd-db/GCC/TCSR/TLMM/SMMU）
+- pcie=2: QMP PHY lock → LTSSM L0 → WCN7861 枚举 → BAR 放置 → MHI/BHI EXECENV
+- pcie=3: + SMMU + MSI + BHI SBL + MHI M0 + BHIe AMSS + IPCR
+- pcie=4: + QMI WLFW FW_READY + board-2.bin + MISSION
+- pcie=5: + 被动扫描 bench
+- pcie=6: **完整 station + en0 接入**
+
+硬件安全不变量也写得很专业（SMPS 轨只 2-word vote、共享轨永不掉电、
+S7F_E0 是 UFS vccq 父轨、XPU hole 0x0f0xxxxx 永不碰、SMMU bank 79 黑名单）。
+
+## 完整的 peach WiFi 栈（11 个文件 644KB）
+
+| 文件 | 大小 | 内容 |
+|---|---|---|
+| pcie.c | 92KB | RC0 + QMP PHY + 链路训练 |
+| pcie_phy_sm8850.h | 8KB | SM8850 QMP v900 191-write 序列 |
+| peach_mhi.c | 129KB | MHI/BHI 固件加载 |
+| peach_sta.c | 122KB | station 模式 |
+| peach_ce.c | 40KB | Copy Engine |
+| peach_wmi.c | 52KB | WMI 命令 |
+| peach_wlfw.c | 49KB | WLFW QMI 握手 |
+| peach_dp.c | 33KB | Data Path |
+| peach_wpa.c | 24KB | WPA2/WPA3 |
+| peach_hw.h + peach.h/dp/wpa.h | 70KB | 头文件 |
+
+**这正是我们缺的 "pcie_qcom.c 基线" 的完整等价物——而且是给一加15 写的！**
+
+固件引用：fw/peach/amss20.bin（我们已 staged ✓）
+
+## 对我们路线的最终修正
+
+1. **摘 kieled 的 pcie.c + peach_*.c（644KB）进我们驱动树** —— WiFi 前置完全解决
+2. 他们的 boot-args 协议照搬（pcie=1..6 分级）
+3. wifi.c (WCN6750 的) 不用——我们用 peach 栈
+4. kieled README 状态表仍需保留怀疑（wifi.c 是 WCN6750 的事实没变），但 pcie/peach 栈
+   的专业度和 SM8850 特化程度是真货
+5. Apple ID / wallpaper / video 组件按需摘（Phase 3+）
