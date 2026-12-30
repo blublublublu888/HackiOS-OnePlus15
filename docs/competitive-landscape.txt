@@ -1,0 +1,28 @@
+# PLK110 / 一加15 HackiOS 生态盘点 — 2026-12-30 13:10
+
+## 结论：我们是第一个“完整移植仓库”，但不是第一个动这个手机的人
+
+GitHub 搜索 PLK110（19 个仓库）/ oneplus15 ios（3 个）的全部盘点：
+
+| 仓库 | 内容 | 状态 | 与我们的关系 |
+|---|---|---|---|
+| **waliur29/infiniti-darwin** ⭐2 | 一加15 iOS 27.2 RAM boot，v160 进桌面 | **最活跃**（12/26 还在推）| 同手机不同路线（iOS 27.2 vs 我们 26.6.2）；他们没做驱动全量化（WiFi/BT/基带全空）|
+| kieled/hakios-device-infiniti | 板级包 board.dts+soc.dtsi（6 个文件）| 静态（12/26 后没动）| 只是设备树，无驱动无构建；我们的板级包更全（含完整 SoC 表+验证注释）|
+| **blublublublu888/HackiOS-OnePlus15**（我们）| 内核+UEFI+loader 全链构建 + 100 文件驱动 + 19 个 byron patch staged + 完整 runbook | 今天上线 | **唯一一个“全链路 + 驱动集 + 移植手册”的仓库** |
+
+其他 PLK110 仓库都是安卓侧的（内核构建/DSU/亮度模块/LTE 频段），与 iOS 移植无关。
+
+## 精确表述（对外发帖用）
+- “第一个**面向一加15 的 HackiOS 完整移植仓库**（内核+驱动+计划）” ✅ 成立
+- “第一个跑 iOS 的一加15 仓库” ❌ 不成立（infiniti-darwin 12/17 就有了且已进桌面）
+- “第一个 PLK110 仓库” ❌ 不成立（19 个安卓侧仓库在先）
+
+## 差异化定位（README 可强调）
+1. **infiniti-darwin**: 桌面已证但驱动留白（WiFi/BT/声/摄全 ❌），iOS 27.2
+2. **我们**: 全驱动集已备 + byron 同 SoC 全套真机验证补丁 staged + iOS 26.6.2（更成熟的用户态）
+3. **合流点**: 他们的显示/触摸已证 + 我们的驱动集 = 最快完整日用机
+
+## 建议动作
+- README 加“Related work”段致敬两个前辈（引用他们的里程碑），显得懂行、好招人
+- 给 infiniti-darwin 和 kieled 各发一个 Issue 说明我们仓库的互补关系
+- kieled 的 board.dts 可以对照参考（他们 12/21 建的，可能有我们没有的值）
